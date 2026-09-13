@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+outputs/
+datasets/
+wandb/
+.superpowers/
+checkpoints/**
+!checkpoints/manifest.yaml
+!checkpoints/README.md
+configs/paths.local.yaml
+.env
+.env.*

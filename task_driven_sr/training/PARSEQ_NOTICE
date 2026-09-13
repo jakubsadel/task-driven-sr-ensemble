@@ -1,0 +1,5 @@
+PARSeq / Scene Text Recognition Model Hub
+Copyright 2022 Darwin Bautista
+
+Adapted for differentiable, frozen inference in task-driven SR training.
+Upstream: https://github.com/baudm/parseq

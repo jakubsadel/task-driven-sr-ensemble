@@ -1,0 +1,57 @@
+paths_file: configs/paths.yaml
+output_dir: ${paths.output_root}/rams_task
+system: {device: "cuda:0", mixed_precision: false, log_level: INFO}
+training: {epochs: 20, batch_size: 16, num_workers: 4, validation_batch_size: 1, validation_num_workers: 0, sanity_check: true}
+tracker: {_target: srforge.tracking.NullTracker}
+model:
+  _target: task_driven_sr.training.model.SRTrainingModel
+  params:
+    architecture: rams
+    weights_path: ${paths.warm_start.rams}
+    pwc_weights_path: ${paths.checkpoints.pwc}
+    parseq_weights_path: ${paths.checkpoints.parseq}
+    use_ocr: true
+    align_rams: true
+    device: ${system.device}
+  io: {inputs: {lrs: lrs}, outputs: [sr, logits]}
+dataset:
+  training:
+    _target: task_driven_sr.training.data.UFPRBurstDataset
+    params: {root: "${paths.ufpr.root}", split_file: "${paths.ufpr.split_file}", split: train, hr_policy: center_hr_003_baseline, reference_first: false}
+  validation:
+    _target: task_driven_sr.training.data.UFPRBurstDataset
+    params: {root: "${paths.ufpr.root}", split_file: "${paths.ufpr.split_file}", split: validation, hr_policy: center_hr_003_baseline, reference_first: false}
+optimizer:
+  _target: torch.optim.AdamW
+  params: {params: "${ref:model}.trainable_params()", lr: 5.0e-5, weight_decay: 1.0e-4}
+lr_scheduler:
+  _target: torch.optim.lr_scheduler.ReduceLROnPlateau
+  params: {optimizer: "${ref:optimizer}", mode: min, factor: 0.5, patience: 5}
+loss:
+  _target: srforge.loss.LossCombiner
+  params:
+    losses:
+      - _target: srforge.loss.metrics.L1
+        params: {name: masked_l1, weight: 1.0}
+        io: {inputs: {x: sr, y: hr, y_mask: hr_valid_mask}}
+      - _target: task_driven_sr.training.losses.MaskedSobelLoss
+        params: {name: sobel, weight: 0.1}
+        io: {inputs: {sr: sr, hr: hr, mask: hr_valid_mask}}
+      - _target: task_driven_sr.training.losses.SRLRConsistencyLoss
+        params: {name: sr_lr_consistency, weight: 0.05}
+        io: {inputs: {sr: sr, lr_ref: lr_ref, mask: hr_valid_mask}}
+      - _target: task_driven_sr.training.losses.PARSeqCrossEntropyLoss
+        params: {name: parseq_ce, weight: 0.01}
+        io: {inputs: {logits: logits, label: label}}
+checkpoint_hook:
+  _target: task_driven_sr.training.checkpointing.LocalCheckpointHook
+  params: {output_dir: "${output_dir}", architecture: rams, tracker: "${ref:tracker}"}
+training_runner:
+  _target: srforge.training.runners.TrainingEpochRunner
+  params: {optimizer: "${ref:optimizer}", device: "${system.device}", mixed_precision: "${system.mixed_precision}", detect_anomaly: false}
+validation_runner:
+  _target: srforge.training.runners.ValidationEpochRunner
+  params: {device: "${system.device}", mixed_precision: "${system.mixed_precision}", empty_cache_every: 0}
+trainer:
+  _target: srforge.training.trainers.PyTorchTrainer
+  params: {model: "${ref:model}", training_epoch_runner: "${ref:training_runner}", validation_epoch_runner: "${ref:validation_runner}", training_criterion: "${ref:loss}", validation_criterion: "${ref:loss}", lr_scheduler: "${ref:lr_scheduler}", hooks: ["${ref:checkpoint_hook}"]}

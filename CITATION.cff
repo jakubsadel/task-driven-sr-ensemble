@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the accompanying paper."
+title: "Task-Driven Super-Resolution Ensemble for Multi-Image License Plate Recognition"
+type: software
+authors:
+  - family-names: Sadel
+    given-names: Jakub
+  - family-names: Tarasiewicz
+    given-names: Tomasz
+  - family-names: Kawulok
+    given-names: Michal
+repository-code: "https://github.com/jakubsadel/task-driven-sr-ensemble"
+preferred-citation:
+  type: conference-paper
+  title: "Task-Driven Super-Resolution Ensemble for Multi-Image License Plate Recognition"
+  authors:
+    - family-names: Sadel
+      given-names: Jakub
+    - family-names: Tarasiewicz
+      given-names: Tomasz
+    - family-names: Kawulok
+      given-names: Michal
+  conference:
+    name: "IEEE International Conference on Image Processing (ICIP)"
+  year: 2026

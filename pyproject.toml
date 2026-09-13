@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "task-driven-sr-ensemble"
+version = "1.0.0"
+description = "srforge training and multi-source SR/OCR fusion for license plate recognition"
+readme = "README.md"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/*.txt", "task_driven_sr/training/PARSEQ_LICENSE", "task_driven_sr/training/PARSEQ_NOTICE"]
+requires-python = ">=3.12"
+authors = [
+  {name = "Jakub Sadel"},
+  {name = "Tomasz Tarasiewicz"},
+  {name = "Michal Kawulok"},
+]
+dependencies = [
+  "torch>=2.8,<2.9",
+  "torchvision>=0.23,<0.24",
+  "torchaudio>=2.8,<2.9",
+  "srforge==0.15.2",
+  "numpy==2.4.3",
+  "opencv-python==4.13.0.92",
+  "Pillow>=10",
+  "omegaconf>=2.3,<3",
+  "PyYAML>=6",
+  "einops>=0.8",
+  "timm==1.0.26",
+  "tqdm>=4.66",
+  "cupy-cuda12x==14.0.1",
+]
+
+[project.optional-dependencies]
+ensemble = [
+  "onnxruntime-gpu==1.25.1",
+  "torch-geometric==2.7.0",
+  "pyg-lib==0.5.0",
+  "torch-scatter==2.1.2",
+  "torch-sparse==0.6.18",
+  "torch-cluster==1.6.3",
+  "torch-spline-conv==1.2.2",
+]
+test = ["pytest>=8"]
+
+[project.scripts]
+tdsr-train = "task_driven_sr.training.train:main"
+tdsr-infer = "task_driven_sr.inference.run_inference:main"
+tdsr-evaluate = "task_driven_sr.evaluate:main"
+tdsr-checkpoints = "task_driven_sr.checkpoints:main"
+
+[tool.setuptools.packages.find]
+include = ["task_driven_sr*"]
+
+[tool.setuptools.package-data]
+"task_driven_sr.training" = ["PARSEQ_LICENSE", "PARSEQ_NOTICE"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

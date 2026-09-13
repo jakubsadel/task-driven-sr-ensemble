@@ -1,0 +1,81 @@
+release: v1.0.0
+files:
+- path: fastplate/cct-s-v1-global-model/cct_s_v1_global.onnx
+  sets:
+  - inference
+  bytes: 7623453
+  sha256: 5c95b3231fff415b05cb48a3a39fab7c009364c2ee441bef092e0162ab75ea74
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/cct_s_v1_global.onnx
+- path: fastplate/cct-s-v1-global-model/cct_s_v1_global_plate_config.yaml
+  sets:
+  - inference
+  bytes: 773
+  sha256: 8ade332ef026520a3360a7c154cc10be664bee25482f3997bce34a7007b4786e
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/cct_s_v1_global_plate_config.yaml
+- path: fastplate/cct-s-v2-global-model/cct_s_v2_global.onnx
+  sets:
+  - inference
+  bytes: 5262230
+  sha256: 384bbbd2cea3ef54761d3df70822ef3a349ee1a112aeafddbe0e3ba06bc6e47b
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/cct_s_v2_global.onnx
+- path: fastplate/cct-s-v2-global-model/cct_s_v2_global_plate_config.yaml
+  sets:
+  - inference
+  bytes: 1725
+  sha256: 0335c74a305173bb6f393efed0fde03cadeaa0b649ed8e19f431016d8232d0a6
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/cct_s_v2_global_plate_config.yaml
+- path: fastplate/cct-xs-v2-global-model/cct_xs_v2_global.onnx
+  sets:
+  - inference
+  bytes: 3344292
+  sha256: 8031afb5fdc6b4d80462c9d542f1284ebd2cfddf5dbacd62609848d7e2855f44
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/cct_xs_v2_global.onnx
+- path: fastplate/cct-xs-v2-global-model/cct_xs_v2_global_plate_config.yaml
+  sets:
+  - inference
+  bytes: 1725
+  sha256: 0335c74a305173bb6f393efed0fde03cadeaa0b649ed8e19f431016d8232d0a6
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/cct_xs_v2_global_plate_config.yaml
+- path: fastplate/european-plates-mobile-vit-v2-model/european_mobile_vit_v2_ocr.onnx
+  sets:
+  - inference
+  bytes: 4985005
+  sha256: 5f388f57ddec318d38d17e420d292f5a049595bec93f111838903f6617f6943f
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/european_mobile_vit_v2_ocr.onnx
+- path: fastplate/european-plates-mobile-vit-v2-model/european_mobile_vit_v2_ocr_config.yaml
+  sets:
+  - inference
+  bytes: 507
+  sha256: 202b90f2a1f3a0d486b8f1fbd5cdc2f19f4f4881a094f086b983976ed3108aaf
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/european_mobile_vit_v2_ocr_config.yaml
+- path: magnat/MagNAtV3WithRecognizer_last.pth
+  sets:
+  - inference
+  bytes: 135739907
+  sha256: 1ab8a1e5036f75a931ace667727803076cf5f748b637e2223f9af16ee0ebebc5
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/MagNAtV3WithRecognizer_last.pth
+- path: parseq/parseq-bb5792a6.pt
+  sets:
+  - training
+  bytes: 95392675
+  sha256: bb5792a68e367476abca029cbf8699abc805f3d3dc7e57aae45c8ec4f7b7cd00
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/parseq-bb5792a6.pt
+- path: pwc/pwcnet-network-default.pth
+  sets:
+  - inference
+  - training
+  bytes: 37524179
+  sha256: ad2dc62b63b9d10ad42a6969179b3f996d4115e2ec6421bf532f99cf278ffcd2
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/pwcnet-network-default.pth
+- path: rams/RAMS_MIXED_CHARCONS_best.pth
+  sets:
+  - inference
+  bytes: 4361803
+  sha256: fcb33d155b5ca0980c32fd54069d2bb33f2cf9b6f83379d40122360d2146ef8b
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/RAMS_MIXED_CHARCONS_best.pth
+- path: sbfburst/SBFBurstRGBx2_sbf9_mix_best.pth
+  sets:
+  - inference
+  bytes: 60051029
+  sha256: 7cb05536f924c70d9832519c4f1e03bf72d07426d2601ca4c07d12c6efb977f2
+  url: https://github.com/jakubsadel/task-driven-sr-ensemble/releases/download/v1.0.0/SBFBurstRGBx2_sbf9_mix_best.pth

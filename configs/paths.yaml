@@ -1,0 +1,30 @@
+# Copy this file to configs/paths.local.yaml and fill in local paths.
+output_root: outputs/training
+
+rlpr:
+  root: /path/to/RLPRR_x4_default
+  train_split: /path/to/rlpr_x2_train.txt
+  validation_split: /path/to/rlpr_x2_validation.txt
+
+ufpr:
+  root: /path/to/UFPR_plates
+  split_file: /path/to/UFPR_plates/split.txt
+
+checkpoints:
+  pwc: checkpoints/pwc/pwcnet-network-default.pth
+  parseq: checkpoints/parseq/parseq-bb5792a6.pt
+
+# Task-stage recipes warm-start from the image-stage output.
+warm_start:
+  rams: ${paths.output_root}/rams_image/rams_best.pth
+  sbfburst: ${paths.output_root}/sbfburst_image/sbfburst_best.pth
+
+# Optional experiment tracking. Authenticate separately with `wandb login` or
+# WANDB_API_KEY; never put an API key in this file.
+tracking:
+  enabled: false
+  project: YOUR_WANDB_PROJECT
+  entity: null
+  name: null
+  group: null
+  mode: online
