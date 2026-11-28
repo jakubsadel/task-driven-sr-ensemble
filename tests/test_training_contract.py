@@ -5,7 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 import torch
+from omegaconf import OmegaConf
 from PIL import Image
+from srforge.config import ConfigResolver
+from srforge.data import Entry
 from srforge.utils.checkpoint import load_checkpoint
 
 from task_driven_sr.training.data import UFPRBurstDataset, UFPR_REPEAT9
@@ -133,13 +136,27 @@ def test_frozen_parseq_keeps_eval_and_backpropagates_to_sr(tmp_path: Path) -> No
     assert all(parameter.grad is None for parameter in recognizer.parameters())
 
 
+def test_recipes_preserve_masked_rgb_training_objective() -> None:
+    # One valid pixel with RGB errors 1, 2, 3. The released recipes summed
+    # those errors per valid pixel. The 0.16 raw metric averages the channels.
+    sr = torch.tensor([[[[1.0, 9.0]], [[2.0, 9.0]], [[3.0, 9.0]]]])
+    sample = Entry(sr=sr, hr=torch.zeros_like(sr), hr_valid_mask=torch.tensor([[[[1.0, 0.0]]]]))
+    for recipe in sorted((ROOT / "configs/training").glob("*.yaml")):
+        cfg = load_config(str(recipe))
+        resolve = ConfigResolver(cfg)
+        l1 = next(loss for loss in cfg.loss.params.losses if loss.params.name == "masked_l1")
+        scores = resolve(l1)(sample)
+        assert scores.as_summary_dict()["raw"]["masked_l1"] == pytest.approx(2.0), recipe.name
+        assert scores.total_weighted().item() == pytest.approx(6.0), recipe.name
+
+
 def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path) -> None:
     rlpr_root = tmp_path / "rlpr"
     train_split, validation_split = _rlpr_fixture(rlpr_root)
     paths = _paths_file(tmp_path, rlpr_root, train_split, validation_split)
     overrides = [
         "system.device=cpu",
-        "training.epochs=1",
+        "training.epochs=2",
         "training.batch_size=1",
         "training.num_workers=0",
         "training.sanity_check=false",
@@ -159,21 +176,31 @@ def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path)
     output = tmp_path / "outputs" / "rams_image"
     assert (output / "config_resolved.yaml").is_file()
     assert (output / "metrics.jsonl").is_file()
-    assert load_checkpoint(str(output / "checkpoint_last.pth")).epoch == 0
+    checkpoint = load_checkpoint(str(output / "checkpoint_last.pth"))
+    assert checkpoint.epoch == 1
+    assert checkpoint.runner_state["optimizer"]["param_groups"][0]["lr"] == pytest.approx(5.0e-5)
     state = torch.load(output / "rams_last.pth", map_location="cpu", weights_only=True)
     assert state and all(not key.startswith("sr.") for key in state)
 
-    resumed_cfg = load_config(
-        str(ROOT / "configs/training/rams_image.yaml"), str(paths), [*overrides, "training.epochs=2"],
-    )
+    # An archived 0.15.2 recipe must keep the same objective across resume.
+    archived = OmegaConf.load(output / "config_resolved.yaml")
+    archived.loss._target = "srforge.loss.LossCombiner"
+    masked_l1 = next(loss for loss in archived.loss.params.losses if loss.params.name == "masked_l1")
+    masked_l1._target = "srforge.loss.metrics.L1"
+    masked_l1.params.weight = 1.0
+    archived_path = tmp_path / "legacy.yaml"
+    OmegaConf.save(archived, archived_path)
+    resumed_output = tmp_path / "resumed"
+    resumed_cfg = load_config(str(archived_path), overrides=["training.epochs=3", f"output_dir={resumed_output}"])
     run(resumed_cfg, resume=str(output / "checkpoint_last.pth"))
-    resumed_checkpoint = load_checkpoint(str(output / "checkpoint_last.pth"))
-    assert resumed_checkpoint.epoch == 1
+    assert load_checkpoint(str(output / "checkpoint_last.pth")).epoch == 1
+    resumed_checkpoint = load_checkpoint(str(resumed_output / "checkpoint_last.pth"))
+    assert resumed_checkpoint.epoch == 2
 
     torch.manual_seed(123)
     uninterrupted_cfg = load_config(
         str(ROOT / "configs/training/rams_image.yaml"), str(paths),
-        [*overrides, "training.epochs=2", f"output_dir={tmp_path / 'uninterrupted'}"],
+        [*overrides, "training.epochs=3", f"output_dir={tmp_path / 'uninterrupted'}"],
     )
     run(uninterrupted_cfg)
     uninterrupted_checkpoint = load_checkpoint(str(tmp_path / "uninterrupted" / "checkpoint_last.pth"))
@@ -181,4 +208,7 @@ def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path)
     resumed_optimizer = resumed_checkpoint.runner_state["optimizer"]
     uninterrupted_optimizer = uninterrupted_checkpoint.runner_state["optimizer"]
     assert resumed_optimizer["param_groups"][0]["lr"] == uninterrupted_optimizer["param_groups"][0]["lr"]
-    assert resumed_optimizer["param_groups"][0]["lr"] == pytest.approx(5.0e-5)
+    assert resumed_optimizer["param_groups"][0]["lr"] == pytest.approx(2.5e-5)
+    resumed_weights = torch.load(resumed_output / "rams_last.pth", map_location="cpu", weights_only=True)
+    uninterrupted_weights = torch.load(tmp_path / "uninterrupted/rams_last.pth", map_location="cpu", weights_only=True)
+    torch.testing.assert_close(resumed_weights, uninterrupted_weights, rtol=0, atol=0)

@@ -4,12 +4,12 @@ from typing import Sequence
 
 import torch
 import torch.nn.functional as F
-from srforge.loss import Loss
+from srforge.metrics import Metric
 
 from task_driven_sr.training.parseq import CharsetAdapter, FULL_CHARSET, Tokenizer
 
 
-class MaskedSobelLoss(Loss):
+class MaskedSobelLoss(Metric):
     @property
     def best_min(self) -> bool:
         return True
@@ -40,7 +40,7 @@ class MaskedSobelLoss(Loss):
         return error.mean((1, 2, 3))
 
 
-class SRLRConsistencyLoss(Loss):
+class SRLRConsistencyLoss(Metric):
     @property
     def best_min(self) -> bool:
         return True
@@ -60,7 +60,7 @@ class SRLRConsistencyLoss(Loss):
         return error.mean((1, 2, 3))
 
 
-class PARSeqCrossEntropyLoss(Loss):
+class PARSeqCrossEntropyLoss(Metric):
     def __init__(self, *, charset: str = FULL_CHARSET, **kwargs) -> None:
         super().__init__(**kwargs)
         self.tokenizer = Tokenizer(charset)

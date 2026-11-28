@@ -46,3 +46,15 @@ architecture; PWC parameters stayed unchanged. The CPU integration test also
 checks epoch continuation, scheduler/optimizer learning-rate state and random
 state restoration. These checks validate the training connections and file
 formats; they are not full dataset training or model-quality evaluations.
+
+## SR-Forge 0.16.3 migration
+
+On the same RTX 4090 and release weights, versions 0.15.2 and 0.16.3 produced
+identical plate text and selected the same SR source on all 39 development
+sequences. Of the 39 saved images, 34 matched pixel for pixel. Each of the
+other five differed by one 8-bit level in one color channel of one pixel.
+
+In a two-epoch CPU RAMS check, resuming a 0.15.2 checkpoint and its archived
+configuration under 0.16.3 reproduced the uninterrupted 0.15.2 run's final
+weights, AdamW state and learning-rate schedule. Each of the four training
+recipes also completed a one-batch training and validation epoch on the RTX 4090.

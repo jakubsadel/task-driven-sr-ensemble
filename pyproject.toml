@@ -18,7 +18,7 @@ dependencies = [
   "torch>=2.8,<2.9",
   "torchvision>=0.23,<0.24",
   "torchaudio>=2.8,<2.9",
-  "srforge==0.15.2",
+  "srforge==0.16.3",
   "numpy==2.4.3",
   "opencv-python==4.13.0.92",
   "Pillow>=10",

@@ -99,7 +99,7 @@ class TemporalReductionBlock(nn.Module):
         return self.model(x)
 
 
-@register_class
+@register_class("RestoreRAMS")
 class RAMS(Model):
     """
     Residual Attention Multi-image Super-resolution Network (RAMS)

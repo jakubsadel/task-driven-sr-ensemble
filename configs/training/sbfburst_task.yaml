@@ -1,6 +1,6 @@
 paths_file: configs/paths.yaml
 output_dir: ${paths.output_root}/sbfburst_task
-system: {device: "cuda:0", mixed_precision: false, log_level: INFO}
+system: {device: "cuda:0", precision: fp32, log_level: INFO}
 training: {epochs: 20, batch_size: 8, num_workers: 4, validation_batch_size: 1, validation_num_workers: 0, sanity_check: true}
 tracker: {_target: srforge.tracking.NullTracker}
 model:
@@ -27,11 +27,11 @@ lr_scheduler:
   _target: torch.optim.lr_scheduler.ReduceLROnPlateau
   params: {optimizer: "${ref:optimizer}", mode: min, factor: 0.5, patience: 5}
 loss:
-  _target: srforge.loss.LossCombiner
+  _target: srforge.metrics.LossCombiner
   params:
     losses:
-      - _target: srforge.loss.metrics.L1
-        params: {name: masked_l1, weight: 1.0}
+      - _target: srforge.metrics.regression.L1
+        params: {name: masked_l1, weight: 3.0}  # Preserve the 0.15.2 RGB objective.
         io: {inputs: {x: sr, y: hr, y_mask: hr_valid_mask}}
       - _target: task_driven_sr.training.losses.MaskedSobelLoss
         params: {name: sobel, weight: 0.1}
@@ -47,10 +47,10 @@ checkpoint_hook:
   params: {output_dir: "${output_dir}", architecture: sbfburst, tracker: "${ref:tracker}"}
 training_runner:
   _target: srforge.training.runners.TrainingEpochRunner
-  params: {optimizer: "${ref:optimizer}", device: "${system.device}", mixed_precision: "${system.mixed_precision}", detect_anomaly: false}
+  params: {optimizer: "${ref:optimizer}", device: "${system.device}", detect_anomaly: false}
 validation_runner:
   _target: srforge.training.runners.ValidationEpochRunner
-  params: {device: "${system.device}", mixed_precision: "${system.mixed_precision}", empty_cache_every: 0}
+  params: {device: "${system.device}", empty_cache_every: 0}
 trainer:
   _target: srforge.training.trainers.PyTorchTrainer
   params: {model: "${ref:model}", training_epoch_runner: "${ref:training_runner}", validation_epoch_runner: "${ref:validation_runner}", training_criterion: "${ref:loss}", validation_criterion: "${ref:loss}", lr_scheduler: "${ref:lr_scheduler}", hooks: ["${ref:checkpoint_hook}"]}

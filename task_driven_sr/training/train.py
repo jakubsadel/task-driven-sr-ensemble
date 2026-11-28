@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import argparse
-import logging
 from pathlib import Path
 from typing import Sequence
 
 import torch
-from hydra import compose, initialize
-from hydra.core.hydra_config import HydraConfig
-from omegaconf import DictConfig, OmegaConf, open_dict
+from omegaconf import DictConfig, OmegaConf
 from srforge import init
 from srforge.config import ConfigResolver as _ConfigResolver  # registers ${ref:...}
 from srforge.data.loader import DataLoaderFactory
@@ -25,18 +22,52 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _migrate_legacy_rgb_recipe(cfg: DictConfig) -> None:
+    """Keep the objective of archived RAMS/SBFBurst RGB recipes on SR-Forge 0.16."""
+    if OmegaConf.select(cfg, "loss._target") != "srforge.loss.LossCombiner":
+        return
+    rgb_datasets = {
+        "task_driven_sr.training.data.RLPRBurstDataset",
+        "task_driven_sr.training.data.UFPRBurstDataset",
+    }
+    if any(
+        OmegaConf.select(cfg, f"dataset.{split}._target") not in rgb_datasets
+        for split in ("training", "validation")
+    ):
+        return
+    cfg.loss._target = "srforge.metrics.LossCombiner"
+    for term in OmegaConf.select(cfg, "loss.params.losses", default=[]):
+        if not isinstance(term, DictConfig) or term.get("_target") != "srforge.loss.metrics.L1":
+            continue
+        term._target = "srforge.metrics.regression.L1"
+        if (
+            OmegaConf.select(term, "io.inputs") == {"x": "sr", "y": "hr", "y_mask": "hr_valid_mask"}
+            and OmegaConf.select(term, "params.reduction", default="mean") == "mean"
+        ):
+            old_weight = OmegaConf.select(term, "params.weight", default=1.0)
+            OmegaConf.update(term, "params.weight", 3 * old_weight)
+
+
 def load_config(config_path: str, paths_path: str | None = None, overrides: Sequence[str] = ()) -> DictConfig:
     config_file = Path(config_path).expanduser().resolve()
     cfg = OmegaConf.load(config_file)
-    default_paths = cfg.pop("paths_file", "configs/paths.yaml")
-    selected_paths = Path(paths_path or default_paths).expanduser()
-    if not selected_paths.is_absolute():
-        repository_candidate = config_file.parents[2] / selected_paths
-        selected_paths = repository_candidate if repository_candidate.is_file() else selected_paths.resolve()
-    paths = OmegaConf.load(selected_paths)
-    cfg.paths = paths
+    default_paths = cfg.pop("paths_file", None)
+    if paths_path or default_paths or "paths" not in cfg:
+        selected_paths = Path(paths_path or default_paths or "configs/paths.yaml").expanduser()
+        if not selected_paths.is_absolute():
+            repository_candidate = config_file.parents[2] / selected_paths
+            selected_paths = repository_candidate if repository_candidate.is_file() else selected_paths.resolve()
+        cfg.paths = OmegaConf.load(selected_paths)
     if overrides:
-        cfg = OmegaConf.merge(cfg, OmegaConf.from_dotlist(list(overrides)))
+        cli = OmegaConf.from_dotlist(list(overrides))
+        if "output_dir" in cli and OmegaConf.select(cfg, "checkpoint_hook.params.output_dir") == cfg.output_dir:
+            # A saved config has expanded this reference into the previous run's path.
+            cfg.checkpoint_hook.params.output_dir = "${output_dir}"
+        system = cli.get("system", {})
+        if "mixed_precision" in system and "precision" not in system:
+            # Keep the pre-0.16 CLI override working with the new recipes.
+            system["precision"] = "fp16" if system["mixed_precision"] else "fp32"
+        cfg = OmegaConf.merge(cfg, cli)
     tracking_cfg = cfg.paths.get("tracking", {})
     if bool(tracking_cfg.get("enabled", False)):
         project = str(tracking_cfg.get("project") or "").strip()
@@ -54,22 +85,8 @@ def load_config(config_path: str, paths_path: str | None = None, overrides: Sequ
             },
         })
     OmegaConf.resolve(cfg)
+    _migrate_legacy_rgb_recipe(cfg)
     return cfg
-
-
-def _initialize_srforge(cfg: DictConfig, output_dir: Path):
-    with initialize(version_base=None):
-        framework_cfg = compose(config_name=None, return_hydra_config=True)
-    with open_dict(framework_cfg.hydra):
-        framework_cfg.hydra.runtime.output_dir = str(output_dir)
-        framework_cfg.hydra.runtime.cwd = str(Path.cwd())
-        framework_cfg.hydra.job.id = "local"
-        framework_cfg.hydra.job.num = 0
-        framework_cfg.hydra.hydra_help.hydra_help = ""
-    OmegaConf.set_struct(framework_cfg, False)
-    framework_cfg = OmegaConf.merge(framework_cfg, cfg)
-    HydraConfig.instance().set_config(framework_cfg)
-    return init(framework_cfg, log_level=getattr(logging, str(cfg.system.log_level).upper()))
 
 
 def run(cfg: DictConfig, *, resume: str | None = None):
@@ -87,7 +104,7 @@ def run(cfg: DictConfig, *, resume: str | None = None):
         requested_device = "cuda:0"
     if requested_device == "cuda:0":
         torch.cuda.set_device(0)
-    resolver = _initialize_srforge(cfg, output_dir)
+    resolver = init(cfg, output_dir=str(output_dir), log_level=cfg.system.log_level)
 
     runtime_cfg = resolver.config
     model = resolver(runtime_cfg.model)

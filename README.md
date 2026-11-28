@@ -107,7 +107,9 @@ tdsr-train --config configs/training/sbfburst_image.yaml
 tdsr-train --config configs/training/sbfburst_task.yaml
 ```
 
-Training uses srforge's data routing, epoch runners and trainer. The image stage uses masked L1 and Sobel losses. The task stage adds SR–LR consistency and cross-entropy through a frozen PARSeq recognizer. Gradients pass through PARSeq to the SR model. PARSeq is not part of final ensemble inference.
+Training uses SR-Forge 0.16.3 with `system.precision=fp32` by default. The image stage uses masked L1 and Sobel losses. The task stage adds SR–LR consistency and cross-entropy through a frozen PARSeq recognizer. Gradients pass through PARSeq to the SR model. PARSeq is not part of final ensemble inference.
+
+SR-Forge 0.16 averages masked RGB errors over valid channel values. Version 0.15.2 summed all three channels and divided by the number of valid pixels. The four recipes use a masked L1 weight of 3 to preserve the original training objective and checkpoint selection. For comparisons with historical logs, multiply the new `raw.masked_l1` by 3. The weighted `masked_l1` and `total` are already on the original scale.
 
 Each run saves `config_resolved.yaml`, `metrics.jsonl`, `checkpoint_best.pth`,
 `checkpoint_last.pth` and the corresponding raw SR weights (`rams_best.pth`,
@@ -124,6 +126,12 @@ tdsr-train --config configs/training/rams_image.yaml --paths configs/paths.local
 ```
 
 `training.epochs` is the total target epoch count, including completed epochs.
+To resume a 0.15.2 checkpoint, use the matching recipe and the original
+dataset paths. `tdsr-train` also reads archived copies of the four recipes
+and converts their masked L1 weights when it sees the old SR-Forge loss targets.
+If you previously overrode the L1 weight, use three times that value with the
+new recipes. Custom YAML that directly instantiates this project's RAMS can
+use the full target `task_driven_sr.inference.models.architectures.rams.RAMS.RAMS`.
 Other settings can also be changed with `key=value`, for example
 `training.batch_size=4`.
 

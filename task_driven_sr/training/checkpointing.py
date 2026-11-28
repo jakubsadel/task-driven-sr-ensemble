@@ -60,41 +60,29 @@ class LocalCheckpointHook(Hook):
         return plain(metrics)
 
     def _save(self, ctx: Context, suffixes: list[str]) -> None:
-        scheduler = ctx.lr_scheduler
-        optimizer = getattr(scheduler, "optimizer", None)
-        scheduler_state = copy.deepcopy(scheduler.state_dict())
-        learning_rates = None if optimizer is None else [group["lr"] for group in optimizer.param_groups]
-        try:
-            # SRForge invokes this hook just before its scheduler step. Project that
-            # pending step into the checkpoint, then restore live state for SRForge.
-            if isinstance(scheduler, torch.optim.lr_scheduler.ReduceLROnPlateau):
-                scheduler.step(ctx.val_loss.total_weighted().mean())
-            else:
-                scheduler.step()
-            runner_state = dict(ctx.runner_state)
-            if optimizer is not None and "optimizer" in runner_state:
-                runner_state["optimizer"] = optimizer.state_dict()
-            for suffix in suffixes:
-                save_checkpoint(
-                    str(self.output_dir / f"checkpoint_{suffix}.pth"),
-                    epoch=int(ctx.epoch),
-                    runner_state=runner_state,
-                    lr_scheduler=scheduler,
-                    best_loss=self.best_loss,
-                )
-                torch.save(ctx.model.sr.state_dict(), self.output_dir / f"{self.architecture}_{suffix}.pth")
-                if self.tracker is not None:
-                    self.tracker.save_file(
-                        str(self.output_dir / f"checkpoint_{suffix}.pth"), base_path=str(self.output_dir)
-                    )
-                    self.tracker.save_file(
-                        str(self.output_dir / f"{self.architecture}_{suffix}.pth"), base_path=str(self.output_dir)
-                    )
-        finally:
-            scheduler.load_state_dict(scheduler_state)
-            if optimizer is not None and learning_rates is not None:
-                for group, learning_rate in zip(optimizer.param_groups, learning_rates):
-                    group["lr"] = learning_rate
+        optimizer = ctx.optimizers["optimizer"]
+        # The trainer fires this hook before stepping its SchedulerGroup. Step a
+        # copy for the checkpoint, sharing only parameters and optimizer moments.
+        # The live group's LR and scheduler counters advance in the trainer.
+        shared = {id(optimizer.state): optimizer.state}
+        shared.update({id(group["params"]): group["params"] for group in optimizer.param_groups})
+        scheduler, checkpoint_optimizer = copy.deepcopy((ctx.lr_scheduler, optimizer), shared)
+        scheduler.step(ctx.val_loss.total_weighted().mean())
+        runner_state = {**ctx.runner_state, "optimizer": checkpoint_optimizer.state_dict()}
+        for suffix in suffixes:
+            checkpoint_path = self.output_dir / f"checkpoint_{suffix}.pth"
+            weights_path = self.output_dir / f"{self.architecture}_{suffix}.pth"
+            save_checkpoint(
+                str(checkpoint_path),
+                epoch=int(ctx.epoch),
+                runner_state=runner_state,
+                lr_scheduler=scheduler,
+                best_loss=self.best_loss,
+            )
+            torch.save(ctx.model.sr.state_dict(), weights_path)
+            if self.tracker is not None:
+                self.tracker.save_file(str(checkpoint_path), base_path=str(self.output_dir))
+                self.tracker.save_file(str(weights_path), base_path=str(self.output_dir))
 
 
 def restore_local_checkpoint(path: str, model, runner, scheduler):
