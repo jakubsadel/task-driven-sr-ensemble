@@ -44,6 +44,7 @@ class SRTrainingModel(Model):
         rams_blocks: int = 12,
         sbf_mid_channels: int = 64,
         sbf_encoder_blocks: int = 40,
+        fastmagnat_params: dict | None = None,
     ) -> None:
         super().__init__(name=str(architecture).lower())
         architecture = str(architecture).lower()
@@ -86,6 +87,18 @@ class SRTrainingModel(Model):
                 weights_path=weights_path,
                 strict_load=True,
             )
+        elif architecture == "fastmagnat":
+            if not pwc_weights_path:
+                raise ValueError("FastMagNAt requires pwc_weights_path")
+            from task_driven_sr.inference.models.architectures.fastmagnat.model import OCRFastMagNAt
+
+            self.sr = OCRFastMagNAt(
+                scale=2, num_frames=9, registration="pwc", pwc_weights_path=pwc_weights_path,
+                **(fastmagnat_params or {}),
+            )
+            if weights_path:
+                state = torch.load(weights_path, map_location="cpu", weights_only=True)
+                self.sr.load_state_dict(state, strict=True)
         else:
             raise ValueError(f"Unsupported architecture: {architecture}")
 

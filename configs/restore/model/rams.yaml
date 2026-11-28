@@ -1,0 +1,6 @@
+# @package _global_
+architecture: rams
+reference_first: false
+training: {batch_size: 16}
+model:
+  params: {align_rams: true, rams_blocks: 12}

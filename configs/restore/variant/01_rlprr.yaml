@@ -1,0 +1,9 @@
+# @package _global_
+defaults:
+  - /stage: pretrain
+  - _self_
+
+variant:
+  name: 01_rlprr
+  sr_initial_weights: null
+  match_pretrain_updates: false

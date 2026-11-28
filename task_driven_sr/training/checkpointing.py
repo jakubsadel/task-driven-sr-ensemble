@@ -13,18 +13,24 @@ from srforge.utils.checkpoint import _restore_rng_states, load_checkpoint, save_
 class LocalCheckpointHook(Hook):
     """Write local metrics, resume state, and raw inference-compatible SR weights."""
 
-    def __init__(self, output_dir: str, architecture: str, tracker=None) -> None:
+    def __init__(self, output_dir: str, architecture: str, tracker=None,
+                 plate_selection: bool = False, primary_epochs: int | None = None) -> None:
         super().__init__()
         self.output_dir = Path(output_dir).expanduser()
         self.architecture = str(architecture).lower()
         self.tracker = tracker
         self.best_loss: float | None = None
+        self.plate_selection = plate_selection
+        self.primary_epochs = primary_epochs
+        self.best_ocr = None
 
     @hooks_into("on_training_began")
     def restore_best(self, ctx: Context) -> None:
         if ctx.best_losses is not None:
             value = ctx.best_losses.get("total")
             self.best_loss = None if value is None else float(value)
+            if self.plate_selection:
+                self.best_ocr = ctx.best_losses.get("per_metric")
 
     @hooks_into("on_trainer_epoch_finished")
     def save(self, ctx: Context) -> None:
@@ -32,6 +38,11 @@ class LocalCheckpointHook(Hook):
         train_metrics = self._plain_metrics(ctx.train_loss.as_summary_dict())
         val_metrics = self._plain_metrics(ctx.val_loss.as_summary_dict())
         value = float(ctx.val_loss.total_weighted().mean().detach().cpu())
+        if self.plate_selection:
+            raw = val_metrics["raw"]
+            exact = raw["plate_ocr.exact"]
+            cer = raw["plate_ocr.edits"] / raw["plate_ocr.chars"]
+            val_metrics.update(plate_exact_match=exact, cer=cer)
         record = {"epoch": int(ctx.epoch), "train": train_metrics, "validation": val_metrics}
         with (self.output_dir / "metrics.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, sort_keys=True) + "\n")
@@ -40,10 +51,16 @@ class LocalCheckpointHook(Hook):
             flattened.update({f"validation/{key}": value for key, value in val_metrics.items()})
             self.tracker.log_metrics(flattened, step=int(ctx.epoch))
         suffixes = []
-        if self.best_loss is None or value < self.best_loss:
+        extended = self.primary_epochs is not None and ctx.epoch >= self.primary_epochs
+        improved = self.best_loss is None or value < self.best_loss
+        if self.plate_selection:
+            improved = self.best_ocr is None or (exact, -cer) > (self.best_ocr["exact"], -self.best_ocr["cer"])
+        if improved and not extended:
             self.best_loss = value
+            if self.plate_selection:
+                self.best_ocr = {"exact": exact, "cer": cer}
             suffixes.append("best")
-        suffixes.append("last")
+        suffixes.append("extended_last" if extended else "last")
         self._save(ctx, suffixes)
 
     @staticmethod
@@ -78,6 +95,7 @@ class LocalCheckpointHook(Hook):
                 runner_state=runner_state,
                 lr_scheduler=scheduler,
                 best_loss=self.best_loss,
+                best_per_metric=self.best_ocr,
             )
             torch.save(ctx.model.sr.state_dict(), weights_path)
             if self.tracker is not None:

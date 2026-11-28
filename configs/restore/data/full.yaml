@@ -1,0 +1,8 @@
+source_weights: {ufpr: 1, ufpr_synth: 1, elp: 1, ukr: 1}
+# Online degradation for Ukrainian HR images. The two other synthetic sources
+# use their published nine-frame exports. Values are on the HR or 8-bit scale.
+ukr_degradation:
+  translation_hr_pixels: 0.85
+  blur_sigma: [0.55, 1.35]
+  noise_std: [2.5, 6.0]
+  jpeg_quality: [16, 42]

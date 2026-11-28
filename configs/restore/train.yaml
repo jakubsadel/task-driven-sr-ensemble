@@ -1,0 +1,84 @@
+# Select the two independent axes with model=... and variant=...
+defaults:
+  - _self_
+  - model: rams
+  - variant: 01_rlprr
+
+study:
+  seed: 42
+  effective_batch: 16
+  pretrain_epochs: 100
+  pretrain_updates_per_epoch: 11
+  finetune_epochs: 50
+  finetune_updates_per_epoch: 220
+  lr_size: [32, 72]
+  hr_size: [64, 144]
+  pretrain_dir: ${paths.output_root}/${architecture}/01_rlprr/seed-${study.seed}
+
+paths:
+  data_root: ${oc.env:RESTORE_DATA_ROOT,${oc.env:HOME}/datasets}
+  output_root: ${oc.env:RESTORE_OUTPUT_ROOT,outputs/restore}
+  rlpr: ${paths.data_root}/RLPR-v2/Dataset
+  rlpr_splits: ${paths.data_root}/RLPR-v2/restore_splits
+  ufpr: ${paths.data_root}/UFPR_plates
+  ufpr_synth: ${paths.data_root}/UFPR_plates_synthburst_v2_final_rams9
+  elp: ${paths.data_root}/elp_europe_stage4_xlpsr_like_gated_rams9
+  ukr: ${paths.data_root}/synth_ukr_dataset
+  checkpoints: checkpoints
+
+output_dir: ${paths.output_root}/${architecture}/${variant.name}/seed-${study.seed}
+system: {device: "cuda:0", precision: fp32, seed: "${study.seed}", log_level: INFO}
+training:
+  epochs: ${stage.epochs}
+  updates_per_epoch: ${stage.updates_per_epoch}
+  batch_size: 4
+  num_workers: 4
+  validation_batch_size: 1
+  validation_num_workers: 0
+  sanity_check: true
+
+# The loader sets accumulation from the effective batch and model microbatch.
+model:
+  _target: task_driven_sr.training.model.SRTrainingModel
+  params:
+    architecture: ${architecture}
+    pwc_weights_path: ${paths.checkpoints}/pwc/pwcnet-network-default.pth
+    weights_path: ${variant.sr_initial_weights}
+    use_ocr: ${stage.use_parseq}
+    parseq_weights_path: ${paths.checkpoints}/parseq/parseq-bb5792a6.pt
+    device: ${system.device}
+  io: {inputs: {lrs: lrs}, outputs: "${stage.outputs}"}
+
+optimizer:
+  _target: torch.optim.AdamW
+  params: {params: "${ref:model}.trainable_params()", lr: 0.0001, weight_decay: 0.0001}
+# A fixed LR also gives equal learning rates at matching update counts across ablations.
+tracker: {_target: srforge.tracking.NullTracker}
+training_runner:
+  _target: srforge.training.runners.TrainingEpochRunner
+  params: {optimizer: "${ref:optimizer}", device: "${system.device}", detect_anomaly: false}
+validation_runner:
+  _target: srforge.training.runners.ValidationEpochRunner
+  params: {device: "${system.device}", empty_cache_every: 0}
+trainer:
+  _target: srforge.training.trainers.PyTorchTrainer
+  params:
+    model: ${ref:model}
+    training_epoch_runner: ${ref:training_runner}
+    validation_epoch_runner: ${ref:validation_runner}
+    training_criterion: ${ref:loss}
+    validation_criterion: ${ref:validation_metrics}
+    hooks: ["${ref:checkpoint_hook}"]
+
+checkpoint_hook:
+  _target: task_driven_sr.training.checkpointing.LocalCheckpointHook
+  params: {output_dir: "${output_dir}", architecture: "${architecture}", tracker: "${ref:tracker}"}
+
+image_l1:
+  _target: srforge.metrics.regression.L1
+  params: {name: masked_l1, weight: 1.0}
+  io: {inputs: {x: sr, y: hr, y_mask: hr_valid_mask}}
+sobel:
+  _target: task_driven_sr.training.losses.MaskedSobelLoss
+  params: {name: sobel_mse, weight: 0.1, squared: true}
+  io: {inputs: {sr: sr, hr: hr, mask: hr_valid_mask}}

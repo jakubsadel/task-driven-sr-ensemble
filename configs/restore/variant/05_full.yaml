@@ -1,0 +1,10 @@
+# @package _global_
+defaults:
+  - /stage: finetune
+  - /data: full
+  - _self_
+
+variant:
+  name: 05_full
+  sr_initial_weights: ${study.pretrain_dir}/${architecture}_last.pth
+  match_pretrain_updates: false

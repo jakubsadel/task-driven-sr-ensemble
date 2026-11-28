@@ -1,0 +1,10 @@
+# @package _global_
+defaults:
+  - /stage: finetune
+  - /data: full
+  - _self_
+
+variant:
+  name: 07_full_scratch
+  sr_initial_weights: null
+  match_pretrain_updates: true

@@ -2,7 +2,7 @@
 
 PyTorch/srforge code and pretrained models accompanying *Task-Driven Super-Resolution Ensemble for Multi-Image License Plate Recognition* (ICIP 2026), by Jakub Sadel, Tomasz Tarasiewicz and Michal Kawulok.
 
-The repository provides simplified RAMS and SBFBurst training and the final recognition ensemble: raw LR frames, RAMS, SBFBurst and MagNAt, followed by FastPlate OCR fusion. MagNAt is included for inference with pretrained weights.
+The repository includes the released recognition ensemble and its pretrained MagNAt V5, the simplified RAMS and SBFBurst recipes, and the RESTORE study with RAMS, SBFBurst and FastMagNAt ×2.
 
 ## Installation
 
@@ -96,6 +96,14 @@ directory name per line (for example, `sample_00001`). The adapter reads frames
 Set both split-file paths in your local configuration.
 
 ## Training
+
+For the 21 RESTORE runs, select an architecture and a variant in the shared Hydra configuration. The [RESTORE training guide](docs/restore-training.md) lists the datasets, budgets, run order and checkpoint selection rules.
+
+```bash
+tdsr-train --config configs/restore/train.yaml model=fastmagnat variant=01_rlprr
+```
+
+### Released RAMS and SBFBurst recipes
 
 Train the image reconstruction stage, then fine-tune with OCR-aware supervision:
 

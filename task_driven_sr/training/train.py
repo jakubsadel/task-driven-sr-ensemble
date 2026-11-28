@@ -11,13 +11,15 @@ from srforge.config import ConfigResolver as _ConfigResolver  # registers ${ref:
 from srforge.data.loader import DataLoaderFactory
 
 from task_driven_sr.training.checkpointing import restore_local_checkpoint
+from task_driven_sr.training.study import StudySampler, set_study_budget
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Train RAMS or SBFBurst with SRForge")
+    parser = argparse.ArgumentParser(description="Train a RESTORE super-resolution branch with SR-Forge")
     parser.add_argument("--config", required=True, help="training YAML, e.g. configs/training/rams_image.yaml")
     parser.add_argument("--paths", help="optional local replacement for configs/paths.yaml")
     parser.add_argument("--resume", help="checkpoint_last.pth from an interrupted run")
+    parser.add_argument("--print-config", action="store_true", help="print the composed recipe and exit")
     parser.add_argument("overrides", nargs="*", help="OmegaConf key=value overrides")
     return parser
 
@@ -51,13 +53,27 @@ def _migrate_legacy_rgb_recipe(cfg: DictConfig) -> None:
 def load_config(config_path: str, paths_path: str | None = None, overrides: Sequence[str] = ()) -> DictConfig:
     config_file = Path(config_path).expanduser().resolve()
     cfg = OmegaConf.load(config_file)
+    composed = "defaults" in cfg
+    if composed:
+        from hydra import compose, initialize_config_dir
+
+        # Hydra selects groups; value overrides are applied after local paths.
+        groups, values = [], []
+        for override in overrides:
+            key = override.partition("=")[0]
+            (groups if (config_file.parent / key).is_dir() else values).append(override)
+        with initialize_config_dir(config_dir=str(config_file.parent), version_base=None):
+            cfg = compose(config_name=config_file.stem, overrides=groups)
+        OmegaConf.set_struct(cfg, False)
+        overrides = values
     default_paths = cfg.pop("paths_file", None)
     if paths_path or default_paths or "paths" not in cfg:
         selected_paths = Path(paths_path or default_paths or "configs/paths.yaml").expanduser()
         if not selected_paths.is_absolute():
             repository_candidate = config_file.parents[2] / selected_paths
             selected_paths = repository_candidate if repository_candidate.is_file() else selected_paths.resolve()
-        cfg.paths = OmegaConf.load(selected_paths)
+        paths = OmegaConf.load(selected_paths)
+        cfg.paths = OmegaConf.merge(cfg.paths, paths) if composed and "paths" in cfg else paths
     if overrides:
         cli = OmegaConf.from_dotlist(list(overrides))
         if "output_dir" in cli and OmegaConf.select(cfg, "checkpoint_hook.params.output_dir") == cfg.output_dir:
@@ -84,6 +100,8 @@ def load_config(config_path: str, paths_path: str | None = None, overrides: Sequ
                 "dir": cfg.output_dir,
             },
         })
+    if composed and "study" in cfg:
+        set_study_budget(cfg)
     OmegaConf.resolve(cfg)
     _migrate_legacy_rgb_recipe(cfg)
     return cfg
@@ -112,10 +130,14 @@ def run(cfg: DictConfig, *, resume: str | None = None):
     model.to(device)
     train_dataset = resolver(runtime_cfg.dataset.training)
     validation_dataset = resolver(runtime_cfg.dataset.validation)
+    sampling = {"shuffle": True}
+    if "study" in cfg:
+        draws = cfg.training.updates_per_epoch * cfg.study.effective_batch
+        sampling = {"shuffle": False, "sampler": StudySampler(train_dataset, draws, cfg.study.seed)}
     train_loader = DataLoaderFactory(
         train_dataset,
         batch_size=int(cfg.training.batch_size),
-        shuffle=True,
+        **sampling,
         num_workers=int(cfg.training.num_workers),
         device=str(device),
         pin_memory=device.type == "cuda",
@@ -149,6 +171,9 @@ def run(cfg: DictConfig, *, resume: str | None = None):
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cfg = load_config(args.config, args.paths, args.overrides)
+    if args.print_config:
+        print(OmegaConf.to_yaml(cfg, resolve=True), end="")
+        return 0
     run(cfg, resume=args.resume)
     return 0
 

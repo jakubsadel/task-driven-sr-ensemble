@@ -163,6 +163,30 @@ def _normalize_ufpr_split(value: str) -> str:
         raise ValueError(f"Unsupported UFPR split: {value}") from exc
 
 
+def read_ufpr_split(split_file: Path) -> dict[str, tuple[str, str]]:
+    result = {}
+    for line_number, line in enumerate(split_file.read_text(encoding="utf-8").splitlines(), start=1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [part.strip() for part in line.split(";")]
+        if len(parts) != 3 or not all(parts):
+            raise ValueError(
+                f"Invalid UFPR split record at {split_file}:{line_number}; "
+                "expected non-empty path;TEXT;split"
+            )
+        key = Path(parts[0].lstrip("./")).as_posix()
+        if key in result:
+            raise ValueError(f"Duplicate UFPR split path at {split_file}:{line_number}: {key}")
+        label = parts[1].upper()
+        try:
+            split = _normalize_ufpr_split(parts[2])
+        except ValueError as exc:
+            raise ValueError(f"{exc} at {split_file}:{line_number}") from exc
+        result[key] = (label, split)
+    return result
+
+
 class UFPRBurstDataset(Dataset):
     """Official UFPR split adapter using center HR and the fixed five-to-nine repeat."""
 
@@ -193,7 +217,7 @@ class UFPRBurstDataset(Dataset):
         if not self.split_file.is_file():
             raise FileNotFoundError(f"UFPR split file does not exist: {self.split_file}")
         selected = {_normalize_ufpr_split(split)}
-        records = self._read_split_file()
+        records = read_ufpr_split(self.split_file)
         self.samples: list[tuple[Path, str, str]] = []
         for resolution in resolutions:
             resolution_root = self.root / str(resolution)
@@ -209,29 +233,6 @@ class UFPRBurstDataset(Dataset):
                         self.samples.append((scene, relpath, record[0]))
         if not self.samples:
             raise ValueError(f"No complete UFPR samples for split={split!r}")
-
-    def _read_split_file(self) -> dict[str, tuple[str, str]]:
-        result = {}
-        for line_number, line in enumerate(self.split_file.read_text(encoding="utf-8").splitlines(), start=1):
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = [part.strip() for part in line.split(";")]
-            if len(parts) != 3 or not all(parts):
-                raise ValueError(
-                    f"Invalid UFPR split record at {self.split_file}:{line_number}; "
-                    "expected non-empty path;TEXT;split"
-                )
-            key = Path(parts[0].lstrip("./")).as_posix()
-            if key in result:
-                raise ValueError(f"Duplicate UFPR split path at {self.split_file}:{line_number}: {key}")
-            label = parts[1].upper()
-            try:
-                split = _normalize_ufpr_split(parts[2])
-            except ValueError as exc:
-                raise ValueError(f"{exc} at {self.split_file}:{line_number}") from exc
-            result[key] = (label, split)
-        return result
 
     @staticmethod
     def _match_record(records, relpath: str, name: str):

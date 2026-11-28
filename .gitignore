@@ -13,5 +13,6 @@ checkpoints/**
 !checkpoints/manifest.yaml
 !checkpoints/README.md
 configs/paths.local.yaml
+configs/restore/paths.local.yaml
 .env
 .env.*

@@ -1,5 +1,5 @@
 include CITATION.cff
 include checkpoints/manifest.yaml checkpoints/README.md
 recursive-include configs *.yaml
-exclude configs/paths.local.yaml
+exclude configs/paths.local.yaml configs/restore/paths.local.yaml
 recursive-include docs *.md

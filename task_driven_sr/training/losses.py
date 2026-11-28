@@ -10,6 +10,10 @@ from task_driven_sr.training.parseq import CharsetAdapter, FULL_CHARSET, Tokeniz
 
 
 class MaskedSobelLoss(Metric):
+    def __init__(self, squared: bool = False, **kwargs):
+        super().__init__(**kwargs)
+        self.squared = squared
+
     @property
     def best_min(self) -> bool:
         return True
@@ -33,7 +37,8 @@ class MaskedSobelLoss(Metric):
             F.conv2d(hr, kernel_x, padding=1, groups=channels),
             F.conv2d(hr, kernel_y, padding=1, groups=channels),
         ], dim=1)
-        error = (sr_edges - hr_edges).abs()
+        difference = sr_edges - hr_edges
+        error = difference.square() if self.squared else difference.abs()
         if mask is not None:
             edge_mask = mask.repeat(1, error.shape[1], 1, 1)
             return (error * edge_mask).sum((1, 2, 3)) / edge_mask.sum((1, 2, 3)).clamp_min(1)
@@ -60,6 +65,18 @@ class SRLRConsistencyLoss(Metric):
         return error.mean((1, 2, 3))
 
 
+class CharacterWeightedL1(Metric):
+    best_min = True
+
+    def __init__(self, boost: float = 3.0, **kwargs):
+        super().__init__(**kwargs)
+        self.boost = boost
+
+    def calculate_score(self, sr: torch.Tensor, hr: torch.Tensor, mask: torch.Tensor, char_mask: torch.Tensor):
+        weights = (mask * (1 + (self.boost - 1) * char_mask)).expand_as(sr)
+        return ((sr - hr).abs() * weights).sum((1, 2, 3)) / weights.sum((1, 2, 3)).clamp_min(1)
+
+
 class PARSeqCrossEntropyLoss(Metric):
     def __init__(self, *, charset: str = FULL_CHARSET, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -84,4 +101,4 @@ class PARSeqCrossEntropyLoss(Metric):
         return torch.where(counts > 0, result, torch.zeros_like(result))
 
 
-__all__ = ["MaskedSobelLoss", "PARSeqCrossEntropyLoss", "SRLRConsistencyLoss"]
+__all__ = ["CharacterWeightedL1", "MaskedSobelLoss", "PARSeqCrossEntropyLoss", "SRLRConsistencyLoss"]

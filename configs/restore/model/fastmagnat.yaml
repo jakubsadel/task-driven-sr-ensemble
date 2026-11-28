@@ -1,0 +1,17 @@
+# @package _global_
+architecture: fastmagnat
+reference_first: true
+training: {batch_size: 1}
+model:
+  params:
+    fastmagnat_params:
+      d: 56
+      s: 16
+      processing_layers: 4
+      attention_heads: 1
+      edge_dropout: 0.3
+      max_num_neighbors: 256
+      use_checkpoint: true
+      spline_weight_grad: cell
+      neighbor_search: grid
+      attention_backend: folded

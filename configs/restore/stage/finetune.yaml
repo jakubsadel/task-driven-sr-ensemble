@@ -1,0 +1,60 @@
+# @package _global_
+stage:
+  epochs: ${study.finetune_epochs}
+  updates_per_epoch: ${study.finetune_updates_per_epoch}
+  outputs: [sr, logits]
+  use_parseq: true
+consistency:
+  _target: task_driven_sr.training.losses.SRLRConsistencyLoss
+  params: {name: sr_lr_consistency, weight: 0.05}
+  io: {inputs: {sr: sr, lr_ref: lr_ref, mask: hr_valid_mask}}
+char_l1:
+  _target: task_driven_sr.training.losses.CharacterWeightedL1
+  params: {name: char_l1, weight: 0.05, boost: 3.0}
+  io: {inputs: {sr: sr, hr: hr, mask: hr_valid_mask, char_mask: char_mask}}
+parseq_ce:
+  _target: task_driven_sr.training.losses.PARSeqCrossEntropyLoss
+  params: {name: parseq_ce, weight: 0.02}
+  io: {inputs: {logits: logits, label: label}}
+image_loss:
+  _target: srforge.metrics.LossCombiner
+  params: {losses: ["${ref:image_l1}", "${ref:sobel}", "${ref:consistency}", "${ref:char_l1}"]}
+ocr_loss:
+  _target: srforge.metrics.LossCombiner
+  params: {losses: ["${ref:image_l1}", "${ref:sobel}", "${ref:consistency}", "${ref:char_l1}", "${ref:parseq_ce}"]}
+loss:
+  _target: srforge.metrics.LossScheduler
+  params:
+    schedule: {0: "${ref:image_loss}", 5: "${ref:ocr_loss}"}
+
+validation_metrics:
+  _target: srforge.metrics.LossCombiner
+  params: {losses: ["${ref:image_l1}", "${ref:plate_ocr}"]}
+plate_ocr:
+  _target: task_driven_sr.training.study_ocr.PlateOCR
+  params:
+    name: plate_ocr
+    weight: 0.0
+    model_dir: ${paths.checkpoints}/fastplate/cct-s-v2-global-model
+  io: {inputs: {sr: sr, label: label}}
+checkpoint_hook:
+  params: {plate_selection: true}
+dataset:
+  training:
+    _target: task_driven_sr.training.study_data.PlateMixture
+    params:
+      paths: ${paths}
+      sources: ${data.source_weights}
+      ukr_degradation: ${oc.select:data.ukr_degradation,null}
+      reference_first: ${reference_first}
+      lr_size: ${study.lr_size}
+      hr_size: ${study.hr_size}
+      seed: ${study.seed}
+  validation:
+    _target: task_driven_sr.training.data.UFPRBurstDataset
+    params:
+      root: ${paths.ufpr}
+      split_file: ${paths.ufpr}/split.txt
+      split: validation
+      reference_first: ${reference_first}
+      lr_size: ${study.lr_size}

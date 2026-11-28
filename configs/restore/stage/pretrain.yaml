@@ -1,0 +1,27 @@
+# @package _global_
+stage:
+  epochs: ${study.pretrain_epochs}
+  updates_per_epoch: ${study.pretrain_updates_per_epoch}
+  outputs: sr
+  use_parseq: false
+dataset:
+  training:
+    _target: task_driven_sr.training.data.RLPRBurstDataset
+    params:
+      root: ${paths.rlpr}
+      split_file: ${paths.rlpr_splits}/rlprr_x2_random90_train_seed42.txt
+      reference_first: ${reference_first}
+      lr_size: ${study.lr_size}
+      hr_size: ${study.hr_size}
+  validation:
+    _target: task_driven_sr.training.data.RLPRBurstDataset
+    params:
+      root: ${paths.rlpr}
+      split_file: ${paths.rlpr_splits}/rlprr_x2_random10_val_seed42.txt
+      reference_first: ${reference_first}
+      lr_size: ${study.lr_size}
+      hr_size: ${study.hr_size}
+loss:
+  _target: srforge.metrics.LossCombiner
+  params: {losses: ["${ref:image_l1}", "${ref:sobel}"]}
+validation_metrics: ${ref:loss}

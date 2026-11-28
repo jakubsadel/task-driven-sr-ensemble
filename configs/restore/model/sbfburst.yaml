@@ -1,0 +1,6 @@
+# @package _global_
+architecture: sbfburst
+reference_first: true
+training: {batch_size: 4}
+model:
+  params: {sbf_mid_channels: 64, sbf_encoder_blocks: 40}
