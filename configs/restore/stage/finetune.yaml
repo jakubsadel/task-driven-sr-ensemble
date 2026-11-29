@@ -55,6 +55,7 @@ dataset:
     params:
       root: ${paths.ufpr}
       split_file: ${paths.ufpr}/split.txt
+      label_manifest: ${paths.ufpr_labels}
       split: validation
       reference_first: ${reference_first}
       lr_size: ${study.lr_size}

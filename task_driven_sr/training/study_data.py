@@ -27,18 +27,14 @@ class PlateScene:
     annotation: Path | None = None
 
 
-def _exported_scenes(source, root, official, excluded):
+def _exported_scenes(source, root, ufpr_records, excluded):
     with (root / "manifest.jsonl").open() as manifest:
         for line in manifest:
             row = json.loads(line)
             label, rel = row["label"].upper(), row["scene_relpath"]
             split = _normalize_ufpr_split(row["split"])
-            if source == "ufpr_synth":
-                # The export contains transcriptions that differ from the
-                # original HR annotations. The parent supplies the ground truth.
-                if rel not in official or split != official[rel][1]:
-                    raise ValueError(f"Synthetic scene {rel} has no matching official UFPR split")
-                label = official[rel][0]
+            if source == "ufpr_synth" and ufpr_records.get(rel) != (label, split):
+                raise ValueError(f"Synthetic scene {rel} disagrees with its resolved UFPR label or split")
             if split != "training" or label in excluded:
                 continue
             frames = tuple(row["frame_names"])
@@ -100,8 +96,9 @@ def _ukrainian_frames(hr, lr_size, profile, seed):
 class PlateMixture(Dataset):
     def __init__(self, paths, sources, reference_first, lr_size, hr_size, seed, ukr_degradation=None, **kwargs):
         super().__init__(**kwargs)
-        official = read_ufpr_split(Path(paths["ufpr"]).expanduser() / "split.txt")
-        excluded = {label for label, split in official.values() if split != "training"}
+        ufpr_records = read_ufpr_split(Path(paths["ufpr"]).expanduser() / "split.txt",
+                                       Path(paths["ufpr_labels"]).expanduser())
+        excluded = {label for label, split in ufpr_records.values() if split != "training"}
         self.samples = []
         self.source_lengths = []
         self.source_weights = []
@@ -114,9 +111,9 @@ class PlateMixture(Dataset):
             if source == "ufpr":
                 frames = tuple(f"lr-{i:03d}.png" for i in UFPR_REPEAT9)
                 scenes = (PlateScene(source, root / rel, label, "hr-003.png", frames)
-                          for rel, (label, split) in official.items() if split == "training" and label not in excluded)
+                          for rel, (label, split) in ufpr_records.items() if split == "training" and label not in excluded)
             elif source in ("ufpr_synth", "elp"):
-                scenes = _exported_scenes(source, root, official, excluded)
+                scenes = _exported_scenes(source, root, ufpr_records, excluded)
             elif source == "ukr" and self.profile is not None:
                 scenes = _ukrainian_scenes(root, excluded)
             else:

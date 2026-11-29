@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -163,7 +164,8 @@ def _normalize_ufpr_split(value: str) -> str:
         raise ValueError(f"Unsupported UFPR split: {value}") from exc
 
 
-def read_ufpr_split(split_file: Path) -> dict[str, tuple[str, str]]:
+def read_ufpr_split(split_file: Path, label_manifest: Path | None = None) -> dict[str, tuple[str, str]]:
+    """Read official scene assignments, optionally applying the XLPSR resolved transcriptions."""
     result = {}
     for line_number, line in enumerate(split_file.read_text(encoding="utf-8").splitlines(), start=1):
         line = line.strip()
@@ -184,6 +186,21 @@ def read_ufpr_split(split_file: Path) -> dict[str, tuple[str, str]]:
         except ValueError as exc:
             raise ValueError(f"{exc} at {split_file}:{line_number}") from exc
         result[key] = (label, split)
+    if label_manifest is not None:
+        pending = {rel.replace("/", "_"): rel for rel in result}
+        with label_manifest.open(newline="", encoding="utf-8") as handle:
+            for row in csv.DictReader(handle):
+                name = row["entry_name"]
+                rel = pending.pop(name, None)
+                if rel is None:
+                    raise ValueError(f"Duplicate or unknown UFPR scene {name} in {label_manifest}")
+                original, split = result[rel]
+                resolved = row["resolved_label"].strip().upper()
+                if not resolved or row["label"].strip().upper() != original:
+                    raise ValueError(f"Invalid UFPR label record for {rel} in {label_manifest}")
+                result[rel] = (resolved, split)
+        if pending:
+            raise ValueError(f"Missing UFPR labels for {len(pending)} scenes in {label_manifest}")
     return result
 
 
@@ -202,6 +219,7 @@ class UFPRBurstDataset(Dataset):
         hr_scale: int = 2,
         hr_policy: str = "center_hr_003_baseline",
         reference_first: bool = False,
+        label_manifest: str | Path | None = None,
         **kwargs,
     ) -> None:
         super().__init__(**kwargs)
@@ -217,7 +235,7 @@ class UFPRBurstDataset(Dataset):
         if not self.split_file.is_file():
             raise FileNotFoundError(f"UFPR split file does not exist: {self.split_file}")
         selected = {_normalize_ufpr_split(split)}
-        records = read_ufpr_split(self.split_file)
+        records = read_ufpr_split(self.split_file, Path(label_manifest).expanduser() if label_manifest else None)
         self.samples: list[tuple[Path, str, str]] = []
         for resolution in resolutions:
             resolution_root = self.root / str(resolution)

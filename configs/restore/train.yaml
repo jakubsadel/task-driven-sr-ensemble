@@ -22,6 +22,7 @@ paths:
   rlpr_splits: ${paths.data_root}/RLPR-v2/restore_splits
   ufpr: ${paths.data_root}/UFPR_plates
   ufpr_synth: ${paths.data_root}/UFPR_plates_synthburst_v2_final_rams9
+  ufpr_labels: ${paths.ufpr_synth}/hr_selection.csv
   elp: ${paths.data_root}/elp_europe_stage4_xlpsr_like_gated_rams9
   ukr: ${paths.data_root}/synth_ukr_dataset
   checkpoints: checkpoints
