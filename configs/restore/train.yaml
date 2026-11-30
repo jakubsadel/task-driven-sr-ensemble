@@ -18,6 +18,7 @@ study:
 paths:
   data_root: ${oc.env:RESTORE_DATA_ROOT,${oc.env:HOME}/datasets}
   output_root: ${oc.env:RESTORE_OUTPUT_ROOT,outputs/restore}
+  archive_root: ${oc.env:RESTORE_ARCHIVE_ROOT,auto}
   rlpr: ${paths.data_root}/RLPR-v2/Dataset
   rlpr_splits: ${paths.data_root}/RLPR-v2/restore_splits
   lrlpr: ${paths.data_root}/LRLPR-26
@@ -72,7 +73,7 @@ trainer:
 
 checkpoint_hook:
   _target: task_driven_sr.training.checkpointing.LocalCheckpointHook
-  params: {output_dir: "${output_dir}", architecture: "${architecture}", tracker: "${ref:tracker}"}
+  params: {output_dir: "${output_dir}", architecture: "${architecture}", tracker: "${ref:tracker}", archive_epochs: true}
 
 image_l1:
   _target: srforge.metrics.regression.L1

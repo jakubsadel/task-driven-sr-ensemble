@@ -9,9 +9,11 @@ from omegaconf import OmegaConf
 from PIL import Image
 from srforge.config import ConfigResolver
 from srforge.data import Entry
+from srforge.tracking import NullTracker
 from srforge.utils.checkpoint import load_checkpoint
 
 from task_driven_sr.training.data import UFPRBurstDataset, UFPR_REPEAT9
+from task_driven_sr.training.checkpointing import load_epoch_weights
 from task_driven_sr.training.model import prepare_parseq_input
 from task_driven_sr.training.parseq import FrozenPARSeq
 from task_driven_sr.training.train import load_config, run
@@ -180,7 +182,7 @@ def test_recipes_preserve_masked_rgb_training_objective() -> None:
         assert scores.total_weighted().item() == pytest.approx(6.0), recipe.name
 
 
-def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path) -> None:
+def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path, monkeypatch) -> None:
     rlpr_root = tmp_path / "rlpr"
     train_split, validation_split = _rlpr_fixture(rlpr_root)
     paths = _paths_file(tmp_path, rlpr_root, train_split, validation_split)
@@ -190,6 +192,7 @@ def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path)
         "training.batch_size=1",
         "training.num_workers=0",
         "training.sanity_check=false",
+        "checkpoint_hook.params.archive_epochs=true",
         "model.params.align_rams=false",
         "model.params.pwc_weights_path=null",
         "model.params.rams_blocks=0",
@@ -202,6 +205,11 @@ def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path)
     ]
     torch.manual_seed(123)
     cfg = load_config(str(ROOT / "configs/training/rams_image.yaml"), str(paths), overrides)
+    uploads = []
+    def record_upload(self, path, *, base_path):
+        epochs_done = len((Path(base_path) / "metrics.jsonl").read_text().splitlines())
+        uploads.append((epochs_done, Path(path).name))
+    monkeypatch.setattr(NullTracker, "save_file", record_upload)
     run(cfg)
     output = tmp_path / "outputs" / "rams_image"
     assert (output / "config_resolved.yaml").is_file()
@@ -211,6 +219,10 @@ def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path)
     assert checkpoint.runner_state["optimizer"]["param_groups"][0]["lr"] == pytest.approx(5.0e-5)
     state = torch.load(output / "rams_last.pth", map_location="cpu", weights_only=True)
     assert state and all(not key.startswith("sr.") for key in state)
+    assert sorted(p.name for p in (output / "epochs").iterdir()) == ["001.pth", "002.pth"]
+    torch.testing.assert_close(load_epoch_weights(output / "epochs/002.pth"), state, rtol=0, atol=0)
+    assert sorted(uploads) == [(2, name) for name in ("checkpoint_best.pth", "checkpoint_last.pth",
+                                                     "rams_best.pth", "rams_last.pth")]
 
     # An archived 0.15.2 recipe must keep the same objective across resume.
     archived = OmegaConf.load(output / "config_resolved.yaml")

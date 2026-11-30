@@ -16,7 +16,8 @@ class LocalCheckpointHook(Hook):
     """Write local metrics, resume state, and raw inference-compatible SR weights."""
 
     def __init__(self, output_dir: str, architecture: str, tracker=None,
-                 plate_selection: bool = False, primary_epochs: int | None = None) -> None:
+                 plate_selection: bool = False, primary_epochs: int | None = None,
+                 archive_epochs: bool = False) -> None:
         super().__init__()
         self.output_dir = Path(output_dir).expanduser()
         self.architecture = str(architecture).lower()
@@ -25,9 +26,25 @@ class LocalCheckpointHook(Hook):
         self.plate_selection = plate_selection
         self.primary_epochs = primary_epochs
         self.best_ocr = None
+        self.archive_epochs = archive_epochs
+        self.frozen_names: set[str] = set()
+        self.last_suffix = None
 
     @hooks_into("on_training_began")
     def restore_best(self, ctx: Context) -> None:
+        if self.archive_epochs:
+            folder = self.output_dir / "epochs"
+            folder.mkdir(parents=True, exist_ok=True)
+            frozen = {name: p.detach().cpu() for name, p in ctx.model.sr.named_parameters(remove_duplicate=False)
+                      if not p.requires_grad}
+            self.frozen_names = set(frozen)
+            base = folder / "frozen.pth"
+            if base.exists():
+                saved = torch.load(base, map_location="cpu", weights_only=True)
+                if saved.keys() != frozen.keys() or any(not torch.equal(saved[k], frozen[k]) for k in saved):
+                    raise ValueError(f"Frozen weights disagree with the epoch archive in {folder}")
+            elif frozen:
+                _save_weights(frozen, base)
         if ctx.best_losses is not None:
             value = ctx.best_losses.get("total")
             self.best_loss = None if value is None else float(value)
@@ -68,8 +85,14 @@ class LocalCheckpointHook(Hook):
             if self.plate_selection:
                 self.best_ocr = {"exact": exact, "cer": cer}
             suffixes.append("best")
-        suffixes.append("extended_last" if extended else "last")
+        self.last_suffix = "extended_last" if extended else "last"
+        suffixes.append(self.last_suffix)
         self._save(ctx, suffixes)
+        if self.archive_epochs:
+            state = ctx.model.sr.state_dict()
+            for name in self.frozen_names:
+                del state[name]
+            _save_weights(state, self.output_dir / "epochs" / f"{ctx.epoch + 1:03d}.pth")
 
     @staticmethod
     def _plain_metrics(metrics: dict) -> dict:
@@ -105,10 +128,35 @@ class LocalCheckpointHook(Hook):
                 best_loss=self.best_loss,
                 best_per_metric=self.best_ocr,
             )
-            torch.save(ctx.model.sr.state_dict(), weights_path)
-            if self.tracker is not None:
-                self.tracker.save_file(str(checkpoint_path), base_path=str(self.output_dir))
-                self.tracker.save_file(str(weights_path), base_path=str(self.output_dir))
+            _save_weights(ctx.model.sr.state_dict(), weights_path)
+
+    def publish_final(self) -> None:
+        if self.tracker is None or self.last_suffix is None:
+            return
+        for suffix in ("best", self.last_suffix):
+            checkpoint = self.output_dir / f"checkpoint_{suffix}.pth"
+            weights = self.output_dir / f"{self.architecture}_{suffix}.pth"
+            # A resume into a new directory can finish without a new best.
+            if suffix == "best" and not checkpoint.exists() and not weights.exists():
+                continue
+            for path in (checkpoint, weights):
+                self.tracker.save_file(str(path), base_path=str(self.output_dir))
+
+
+def _save_weights(state, path: Path) -> None:
+    temporary = path.with_suffix(".tmp")
+    torch.save(state, temporary)
+    temporary.replace(path)
+
+
+def load_epoch_weights(path: str | Path) -> dict:
+    """Reconstruct an archived SR state dict for strict loading on any device."""
+    path = Path(path)
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    frozen = path.with_name("frozen.pth")
+    if frozen.is_file():
+        state.update(torch.load(frozen, map_location="cpu", weights_only=True))
+    return state
 
 
 def restore_local_checkpoint(path: str, model, runner, scheduler):
@@ -127,4 +175,4 @@ def restore_local_checkpoint(path: str, model, runner, scheduler):
     return checkpoint
 
 
-__all__ = ["LocalCheckpointHook", "restore_local_checkpoint"]
+__all__ = ["LocalCheckpointHook", "load_epoch_weights", "restore_local_checkpoint"]
