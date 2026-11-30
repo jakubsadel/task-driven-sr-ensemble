@@ -1,4 +1,4 @@
-"""Compare CER distributions on matched tracks for real LR and the three synthetic profiles."""
+"""Compare CER distributions on matched tracks for real LR and every synthetic source in the scores."""
 import argparse
 from collections import defaultdict
 import csv
@@ -12,13 +12,13 @@ from matplotlib.ticker import PercentFormatter
 import numpy as np
 from scipy.stats import spearmanr
 
-PROFILES = ("real", "v1", "v2", "v3")
-
-
 def matched_scores(path):
     groups = defaultdict(dict)
+    sources = ["real"]
     with path.open(newline="") as stream:
         for row in csv.DictReader(stream):
+            if row["source"] not in sources:
+                sources.append(row["source"])
             key = (row["scene"], row["plate_text"])
             group = groups[row["scenario"]].setdefault(key, {})
             source = row["source"]
@@ -34,9 +34,9 @@ def matched_scores(path):
     for scenario in ("A", "B"):
         tracks = groups[scenario]
         for key, values in tracks.items():
-            if set(values) != set(PROFILES):
+            if set(values) != set(sources):
                 raise ValueError(f"Incomplete paired scores: {key}")
-        yield scenario, {s: np.array([values[s] for values in tracks.values()]) for s in PROFILES}
+        yield scenario, {s: np.array([values[s] for values in tracks.values()]) for s in sources}
 
 
 def summarize(per_scene, output):
@@ -44,14 +44,15 @@ def summarize(per_scene, output):
         raise FileExistsError(output)
     output.parent.mkdir(parents=True, exist_ok=True)
     fig, axes = plt.subplots(1, 2, figsize=(10.4, 4.6), sharex=True, sharey=True)
-    colors = ("#20262b", "#007c6a", "#ce640e", "#6269ae")
-    styles = ("solid", "solid", "dashed", "dashdot")
+    colors = ("#20262b", "#007c6a", "#ce640e", "#6269ae", "#b8336a", "#7a6f12")
+    styles = ("solid", "solid", "dashed", "dashdot", "solid", "dotted")
     rows = []
     max_cer = 1.0
     for ax, (scenario, scores) in zip(axes, matched_scores(per_scene), strict=True):
         real = scores["real"]
         max_cer = max(max_cer, *(np.max(x) for x in scores.values()))
-        for (source, v), color, style in zip(scores.items(), colors, styles, strict=True):
+        for i, (source, v) in enumerate(scores.items()):
+            color, style = colors[i % len(colors)], styles[i % len(styles)]
             q1, median, q3 = np.quantile(v, [0.25, 0.5, 0.75])
             ranked = np.sort(v)
             # Equal scene weights and identical sample sizes give the exact 1D Wasserstein distance.
@@ -75,7 +76,7 @@ def summarize(per_scene, output):
             line.set_data(np.r_[x, max_cer], np.r_[y, 1.0])
         ax.set_xlim(0, max_cer)
     axes[0].set_ylabel("Odsetek scen z CER ≤ wartości na osi X")
-    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=4, frameon=False)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="lower center", ncol=6, frameon=False)
     fig.tight_layout(rect=(0.0, 0.09, 1, 1))
     with TemporaryDirectory(dir=output.parent) as temporary:
         result = Path(temporary) / "report"

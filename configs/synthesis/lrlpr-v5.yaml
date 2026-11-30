@@ -1,0 +1,29 @@
+# LRLPR-26 burst degradation, one profile per scenario. Each range is sampled once per
+# scene. See docs/lrlpr-synthesis.md for the calibration protocol and results.
+#   shift_lr / scale_jitter: largest per-frame shift (LR pixels) and relative scale change
+#   effective_resolution: fraction of the native LR grid that survives (area down, bicubic up)
+#   sharpen: unsharp-mask amount at sharpen_sigma LR pixels
+#   gain / contrast: x -> (x * gain - 0.5) * contrast + 0.5 on [0, 1]
+#   jpeg_quality: compression on the LR grid with a random 8x8 block offset
+#   resave_quality: final re-save, as in the distributed scenario-B JPEG files
+A:
+  shift_lr: [0.3, 1.2]
+  scale_jitter: [0.02, 0.08]
+  effective_resolution: [0.5, 0.7]
+  sharpen: [1.3, 1.7]
+  sharpen_sigma: 1.0
+  gain: [0.88, 0.96]
+  contrast: [1.0, 1.15]
+  jpeg_quality: [30, 45]
+  frame_jitter: 0.05
+B:
+  shift_lr: [0.2, 2.5]
+  scale_jitter: [0.01, 0.14]
+  effective_resolution: [0.5, 0.7]
+  sharpen: [0.9, 1.3]
+  sharpen_sigma: 1.0
+  gain: [0.92, 1.0]
+  contrast: [0.95, 1.05]
+  jpeg_quality: [30, 45]
+  resave_quality: 90
+  frame_jitter: 0.10
