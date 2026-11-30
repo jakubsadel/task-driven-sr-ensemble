@@ -49,6 +49,11 @@ class Pilot:
     def tracker(self, name, job_type, extra=None):
         cfg = OmegaConf.to_container(self.cfg, resolve=True)
         cfg.update(extra or {})
+        display_name = name
+        if name == 'rlprr':
+            stage_one = load_config(self.cfg.recipe, overrides=['model=rams', 'variant=01_rlprr'])
+            cfg['group'] = stage_one.paths.tracking.group
+            display_name = stage_one.paths.tracking.name
         cfg.update(architecture='RAMS', device=torch.cuda.get_device_name(), precision='fp32',
                    sources=dict(self.recipe.data.source_weights))
         run_dir = self.root / name
@@ -56,7 +61,7 @@ class Pilot:
         idfile = run_dir / 'wandb-id.txt'
         if not idfile.exists():
             idfile.write_text(uuid.uuid4().hex[:12])
-        run = wandb.init(project=self.cfg.project, entity=self.cfg.entity, group=self.cfg.group, name=name,
+        run = wandb.init(project=self.cfg.project, entity=self.cfg.entity, group=cfg['group'], name=display_name,
                          dir=str(run_dir), id=idfile.read_text().strip(), resume='allow', job_type=job_type,
                          config=cfg, mode='online', settings=wandb.Settings(disable_git=True, save_code=False))
         run.define_metric('global_step')

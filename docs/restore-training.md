@@ -30,6 +30,8 @@ Set `RESTORE_DATA_ROOT` to the parent of the dataset directories (default `~/dat
 
 Hydra composes [model](../configs/restore/model), [variant](../configs/restore/variant), [stage](../configs/restore/stage) and [data](../configs/restore/data) groups. The model sets the microbatch and reference position. The variant selects the stage, data mixture and initialization. The stage supplies the datasets, objectives and validation policy. Shared budgets and paths live in [train.yaml](../configs/restore/train.yaml).
 
+For Stage 1, pass `paths.tracking.enabled=true` to log to the W&B project `task-driven-misr/xtreme-lpr`. The group `restore-rlprr` contains `rams-rlprr`, `sbfburst-rlprr` and `fastmagnat-rlprr`. Each run records its seed in the configuration.
+
 ## Sampling and supervision
 
 All runs use seed 42, frozen PWC, FP32, RGB 32 × 72 inputs and 64 × 144 targets. Each optimizer update uses 16 samples. The microbatches are 16 for RAMS, 4 for SBFBurst and 1 for FastMagNAt, with gradient accumulation of 1, 4 and 16 respectively. AdamW uses a fixed learning rate and weight decay of 0.0001 each.

@@ -1,4 +1,10 @@
 # @package _global_
+paths:
+  tracking:
+    entity: task-driven-misr
+    project: xtreme-lpr
+    group: restore-rlprr
+    name: ${architecture}-rlprr
 stage:
   epochs: ${study.pretrain_epochs}
   updates_per_epoch: ${study.pretrain_updates_per_epoch}
