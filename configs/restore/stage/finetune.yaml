@@ -29,33 +29,29 @@ loss:
 
 validation_metrics:
   _target: srforge.metrics.LossCombiner
-  params: {losses: ["${ref:image_l1}", "${ref:plate_ocr}"]}
+  params: {losses: ["${ref:image_l1}", "${ref:plate_ocr}", "${ref:image_quality}"]}
 plate_ocr:
-  _target: task_driven_sr.training.study_ocr.PlateOCR
+  _target: task_driven_sr.training.study_ocr.ScenarioPlateOCR
   params:
     name: plate_ocr
     weight: 0.0
     model_dir: ${paths.checkpoints}/fastplate/cct-s-v2-global-model
-  io: {inputs: {sr: sr, label: label}}
+  io: {inputs: {sr: sr, label: label, scenario: scenario}}
 checkpoint_hook:
   params: {plate_selection: true}
 dataset:
   training:
-    _target: task_driven_sr.training.study_data.PlateMixture
-    params:
+    _target: task_driven_sr.training.study_data.LRLPRMixture
+    params: &plate_dataset
       paths: ${paths}
+      split: train
       sources: ${data.source_weights}
-      ukr_degradation: ${oc.select:data.ukr_degradation,null}
       reference_first: ${reference_first}
       lr_size: ${study.lr_size}
       hr_size: ${study.hr_size}
-      seed: ${study.seed}
   validation:
-    _target: task_driven_sr.training.data.UFPRBurstDataset
+    _target: task_driven_sr.training.study_data.LRLPRMixture
     params:
-      root: ${paths.ufpr}
-      split_file: ${paths.ufpr}/split.txt
-      label_manifest: ${paths.ufpr_labels}
-      split: validation
-      reference_first: ${reference_first}
-      lr_size: ${study.lr_size}
+      <<: *plate_dataset
+      split: val
+      sources: {lrlpr_a: 1, lrlpr_b: 1}

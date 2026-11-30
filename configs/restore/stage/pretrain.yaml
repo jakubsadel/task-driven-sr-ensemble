@@ -24,4 +24,6 @@ dataset:
 loss:
   _target: srforge.metrics.LossCombiner
   params: {losses: ["${ref:image_l1}", "${ref:sobel}"]}
-validation_metrics: ${ref:loss}
+validation_metrics:
+  _target: srforge.metrics.LossCombiner
+  params: {losses: ["${ref:image_l1}", "${ref:sobel}", "${ref:image_quality}"]}

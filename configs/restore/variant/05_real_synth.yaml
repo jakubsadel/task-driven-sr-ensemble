@@ -1,10 +1,10 @@
 # @package _global_
 defaults:
   - /stage: finetune
-  - /data: full
+  - /data: real_synth
   - _self_
 
 variant:
-  name: 05_full
+  name: 05_real_synth
   sr_initial_weights: ${study.pretrain_dir}/${architecture}_last.pth
   match_pretrain_updates: false

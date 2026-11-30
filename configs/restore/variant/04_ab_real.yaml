@@ -1,12 +1,10 @@
 # @package _global_
 defaults:
   - /stage: finetune
-  - /data: full
+  - /data: ab_real
   - _self_
 
 variant:
-  name: 06_full_no_ce
+  name: 04_ab_real
   sr_initial_weights: ${study.pretrain_dir}/${architecture}_last.pth
   match_pretrain_updates: false
-parseq_ce:
-  params: {weight: 0.0}

@@ -1,4 +1,4 @@
-"""Budget and sample order for the 21 RESTORE training runs."""
+"""Budget and sample order for the RESTORE training runs."""
 from collections.abc import Iterator
 from fractions import Fraction
 

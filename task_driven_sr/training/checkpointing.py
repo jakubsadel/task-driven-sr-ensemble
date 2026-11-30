@@ -8,6 +8,8 @@ import torch
 from srforge.training.context import Context
 from srforge.training.hooks import Hook, hooks_into
 from srforge.utils.checkpoint import _restore_rng_states, load_checkpoint, save_checkpoint
+from task_driven_sr.training.study_ocr import scenario_plate_metrics
+from task_driven_sr.training.study_metrics import image_quality_metrics
 
 
 class LocalCheckpointHook(Hook):
@@ -37,12 +39,18 @@ class LocalCheckpointHook(Hook):
         self.output_dir.mkdir(parents=True, exist_ok=True)
         train_metrics = self._plain_metrics(ctx.train_loss.as_summary_dict())
         val_metrics = self._plain_metrics(ctx.val_loss.as_summary_dict())
+        if "image_quality" in ctx.val_loss:
+            val_metrics.update(image_quality_metrics(ctx.val_loss["image_quality"].as_raw()))
         value = float(ctx.val_loss.total_weighted().mean().detach().cpu())
         if self.plate_selection:
-            raw = val_metrics["raw"]
-            exact = raw["plate_ocr.exact"]
-            cer = raw["plate_ocr.edits"] / raw["plate_ocr.chars"]
-            val_metrics.update(plate_exact_match=exact, cer=cer)
+            parts = ctx.val_loss["plate_ocr"].as_raw()
+            if "A_scenes" in parts:
+                val_metrics.update(scenario_plate_metrics(parts))
+            else:
+                raw = val_metrics["raw"]
+                val_metrics.update(plate_exact_match=raw["plate_ocr.exact"],
+                                   cer=raw["plate_ocr.edits"] / raw["plate_ocr.chars"])
+            exact, cer = val_metrics["plate_exact_match"], val_metrics["cer"]
         record = {"epoch": int(ctx.epoch), "train": train_metrics, "validation": val_metrics}
         with (self.output_dir / "metrics.jsonl").open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(record, sort_keys=True) + "\n")

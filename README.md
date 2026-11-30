@@ -55,6 +55,10 @@ tdsr-checkpoints --verify --set all
 
 ## Data
 
+The 24-run RESTORE study uses RLPRR for Stage 1 and LRLPR-26, ELP and Ukrainian plates for Stage 2. The shared configuration defaults to `~/datasets`. See the [study data and split requirements](docs/restore-training.md).
+
+### Released challenge recipes
+
 Obtain the datasets from their providers:
 
 - [RLPR](https://data.mendeley.com/datasets/4rs5wpvckz/2): multi-frame plate restoration data for image-only warm-up.
@@ -97,7 +101,7 @@ Set both split-file paths in your local configuration.
 
 ## Training
 
-For the 21 RESTORE runs, select an architecture and a variant in the shared Hydra configuration. The [RESTORE training guide](docs/restore-training.md) lists the datasets, budgets, run order and checkpoint selection rules.
+For the 24 RESTORE runs, select an architecture and a variant in the shared Hydra configuration. The [RESTORE training guide](docs/restore-training.md) lists the datasets, budgets, run order and checkpoint selection rules.
 
 ```bash
 tdsr-train --config configs/restore/train.yaml model=fastmagnat variant=01_rlprr

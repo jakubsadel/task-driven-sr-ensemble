@@ -1,16 +1,17 @@
 # RESTORE training
 
-The 21 runs combine three architectures (`rams`, `sbfburst`, `fastmagnat`) with the seven variants below. All three use the same SR-Forge trainer. FastMagNAt uses the graph operators from `misr-ocr` and takes nine RGB frames at ×2.
+The study combines RAMS, SBFBurst and FastMagNAt with eight variants per architecture. This gives three Stage 1 runs and 21 Stage 2 runs. Each Stage 2 epoch draws 3,520 scenes. Percentages below are sampler quotas.
 
-| Variant | SR initialization | Training data | PARSeq CE |
-| --- | --- | --- | --- |
-| `01_rlprr` | Scratch | RLPRR | Off |
-| `02_real_scratch` | Scratch | Real UFPR | On |
-| `03_real_pretrained` | Last weights from 01 | Real UFPR | On |
-| `04_real_synth` | Last weights from 01 | Real and synthetic UFPR | On |
-| `05_full` | Last weights from 01 | Both UFPR sources, ELP and Ukrainian plates | On |
-| `06_full_no_ce` | Last weights from 01 | Full mixture | Weight zero |
-| `07_full_scratch` | Scratch | Full mixture | On |
+| Variant | SR initialization | Training data per epoch | PARSeq CE | Epochs |
+| --- | --- | --- | --- | ---: |
+| `01_rlprr` | Scratch | RLPRR | Off | 100 |
+| `02_a_real_scratch` | Scratch | A real 100% | On | 50 + 5 |
+| `03_a_real_pretrained` | After 01 | A real 100% | On | 50 |
+| `04_ab_real` | After 01 | A real 50%, B real 50% | On | 50 |
+| `05_real_synth` | After 01 | A real 25%, B real 25%, LRLPR synth 50% | On | 50 |
+| `06_full` | After 01 | A real 20%, B real 20%, LRLPR synth 40%, ELP 5%, UKR 15% | On | 50 |
+| `07_full_no_ce` | After 01 | Same as 06 | Weight zero | 50 |
+| `08_full_scratch` | Scratch | Same as 06 | On | 50 + 5 |
 
 ## Running a variant
 
@@ -18,14 +19,14 @@ Install the graph and ONNX dependencies from the ensemble installation instructi
 
 ```bash
 # Inspect a resolved recipe without loading datasets or weights.
-tdsr-train --config configs/restore/train.yaml --print-config model=fastmagnat variant=05_full
+tdsr-train --config configs/restore/train.yaml --print-config model=fastmagnat variant=06_full
 
 # Produce the stage-1 weights, then start the full-data variant with a fresh optimizer.
 tdsr-train --config configs/restore/train.yaml model=fastmagnat variant=01_rlprr
-tdsr-train --config configs/restore/train.yaml model=fastmagnat variant=05_full
+tdsr-train --config configs/restore/train.yaml model=fastmagnat variant=06_full
 ```
 
-Set `RESTORE_DATA_ROOT` to the parent of the dataset directories (default `~/datasets`) and `RESTORE_OUTPUT_ROOT` for the results (default `outputs/restore`). For datasets on different drives, use `--paths configs/restore/paths.local.yaml`. Git ignores this local file. It can override individual entries in the `paths` section of [train.yaml](../configs/restore/train.yaml). For example, the file can contain just `ufpr: /data/UFPR-SR-Plates`. To select a GPU, set `CUDA_VISIBLE_DEVICES` and keep the logical device at `cuda:0`.
+Set `RESTORE_DATA_ROOT` to the parent of the dataset directories (default `~/datasets`) and `RESTORE_OUTPUT_ROOT` for the results (default `outputs/restore`). For datasets on different drives, use `--paths configs/restore/paths.local.yaml`. Git ignores this local file. It can override individual entries in the `paths` section of [train.yaml](../configs/restore/train.yaml). For example, the file can contain just `lrlpr: /data/LRLPR-26`. To select a GPU, set `CUDA_VISIBLE_DEVICES` and keep the logical device at `cuda:0`.
 
 Hydra composes [model](../configs/restore/model), [variant](../configs/restore/variant), [stage](../configs/restore/stage) and [data](../configs/restore/data) groups. The model sets the microbatch and reference position. The variant selects the stage, data mixture and initialization. The stage supplies the datasets, objectives and validation policy. Shared budgets and paths live in [train.yaml](../configs/restore/train.yaml).
 
@@ -33,20 +34,47 @@ Hydra composes [model](../configs/restore/model), [variant](../configs/restore/v
 
 All runs use seed 42, frozen PWC, FP32, RGB 32 × 72 inputs and 64 × 144 targets. Each optimizer update uses 16 samples. The microbatches are 16 for RAMS, 4 for SBFBurst and 1 for FastMagNAt, with gradient accumulation of 1, 4 and 16 respectively. AdamW uses a fixed learning rate and weight decay of 0.0001 each.
 
-Stage 1 uses the supplied RLPRR seed-42 lists (166 train, 18 validation), 100 epochs and 11 updates per epoch. Stage 2 uses 50 epochs and 220 updates per epoch. The sampler draws equally from the active sources, cycling through shuffled scenes within each source. Each architecture sees the same draws in the same order for a given variant and epoch. Controls 02 and 07 continue for 1,100 updates after epoch 50, giving 55 epochs total.
+Stage 1 uses the supplied RLPRR seed-42 lists (166 train, 18 validation), 100 epochs and 11 updates per epoch. Stage 2 uses 50 epochs and 220 updates per epoch. The sampler draws exact per-source quotas and shuffles the scenes using the same seed across architectures. The full mixture draws 704 real A, 704 real B, 1,408 pooled LRLPR synth, 176 ELP and 528 UKR scenes per epoch. Controls 02 and 08 continue for 1,100 updates after epoch 50.
 
-Real UFPR uses center target `hr-003.png` and LR frames 1, 1, 2, 2, 3, 4, 4, 5, 5. Frame 3 is the common reference. The official `split.txt` assigns scenes to train, validation and test. All stage-2 variants, including real-only runs, read the corrected transcription from `resolved_label` in `paths.ufpr_labels` (the synthetic UFPR export's `hr_selection.csv`). This field preserves the original text for an exact OCR match or fallback and uses the selected one-character PARSeq correction for a near match. Real UFPR training and validation use this same mapping. Synthetic UFPR reads `manifest.jsonl` and checks each exported text and split against its source scene.
+The real LRLPR loader reads official plate texts and track assignments from the v1 CSV. Scenario A uses PNG and B uses JPEG. Both use HR3 as the target and LR3 as the reference in the nine-frame sequence 1, 1, 2, 2, 3, 4, 4, 5, 5. SBFBurst and FastMagNAt move the reference to the first slot. RAMS keeps it in slot five.
 
-The stage-2 training dataset excludes every corrected plate text found in UFPR validation or test from all sources. In the nine-frame export, 73 such texts occur in 105 official training scenes. Filtering them leaves 3,861 real and 3,861 synthetic UFPR scenes. The official validation and test sets retain their original scenes and share 21 corrected plate texts with each other.
+LRLPR synth, ELP and UKR read their nine-frame offline exports. LR5 is their reference. The loader checks LRLPR synth against the source track, label, scenario and HR3 in the training split. Every training source excludes plates reserved for LRLPR validation and test. YOLO boxes come from the ELP and UKR export manifests. [LRLPR and UKR exports](lrlpr-synthesis.md)
 
-ELP reads its nine-frame export from `manifest.jsonl`. The Ukrainian set uses its `restore_manifest.csv` train rows with status `ok`. It generates a repeatable nine-frame burst from each HR image using the degradation profile in [full.yaml](../configs/restore/data/full.yaml).
+Stage 1 optimizes masked RGB L1 plus 0.1 × Sobel MSE. Stage 2 adds 0.05 × SR-to-LR consistency and 0.05 × character-weighted L1. YOLO character boxes receive triple pixel weight for ELP and Ukrainian plates. All LRLPR sources use uniform weights over valid pixels. The study's masked L1 is averaged across RGB channels and has weight 1.
 
-Stage 1 optimizes masked RGB L1 plus 0.1 × Sobel MSE. Stage 2 adds 0.05 × SR-to-LR consistency and 0.05 × character-weighted L1. YOLO character boxes receive triple pixel weight for ELP and Ukrainian plates. Both UFPR sources use uniform weights over valid pixels. Frozen PARSeq adds CE with weight 0.02 starting at the sixth epoch. Variant 06 sets only that weight to zero. The study's masked L1 is averaged across RGB channels and has weight 1.
+### Stage 2 OCR decision (2026-11-30)
+
+For the OCR-enabled variants, train epochs 1–5 with the image objective alone. **Starting with epoch 6**, add frozen PARSeq with the pilot's full 128 × 32 RGB input and autoregressive character cross-entropy against the manifest transcription. Variant 07 is the image-only control. The RAMS pilot on the full mixture gave an OCR weight of 0.001603 for this start. [Pilot protocol and results](rams-ocr-pilot.md)
+
+The shared Stage 2 recipe already selects the OCR objective at zero-based epoch 5. Its current implementation uses the earlier padded, non-autoregressive PARSeq with weight 0.02. The selected autoregressive loss is implemented in the pilot. [Stage 2 recipe](../configs/restore/stage/finetune.yaml) · [Pilot loss](../task_driven_sr/training/pilot_sequence_loss.py)
 
 ## Results and resumption
 
-Each run saves its resolved config, metrics, trainer checkpoints and raw SR weights under `<output_root>/<model>/<variant>/seed-42/`. Variants 03–06 load `<model>_last.pth` from epoch 100 of variant 01 of the same architecture. For stage-2 ablations use `<model>_last.pth` from epoch 50. Controls keep that file and write the epoch-55 weights to `<model>_extended_last.pth`.
+Each run saves its resolved config, metrics, trainer checkpoints and raw SR weights under `<output_root>/<model>/<variant>/seed-42/`. Variants 03–07 load `<model>_last.pth` from epoch 100 of variant 01 of the same architecture. For stage-2 ablations use `<model>_last.pth` from epoch 50. Controls keep that file and write the epoch-55 weights to `<model>_extended_last.pth`.
 
-Stage 1 selects `best` by RLPRR image loss. In stage 2, frozen FastPlate CCT-S v2 reads each SR output on the official real UFPR validation split. Maximum plate exact match selects the best epoch within the primary budget. Ties go to lower corpus CER and then to the earlier epoch. Metrics include both `plate_exact_match` and `cer`.
+Stage 1 selects `best` by RLPRR image loss. Every Stage 2 variant evaluates the same 1,000 real A and 1,000 real B tracks each epoch. Frozen FastPlate CCT-S v2 reads each SR once. The validation record contains `plate_exact_match_A`, `plate_exact_match_B`, `cer_A` and `cer_B`. The `plate_exact_match` used for `best` is the arithmetic mean of the two scenario exact matches. Ties go to lower pooled corpus `cer` (total edits divided by total GT characters), then the earlier epoch. The official test B is held for final evaluation.
+
+Validation also records per-scene RGB PSNR (dB), SSIM and LPIPS-Alex, averaged over scenes as `psnr`, `ssim` and `lpips`. Stage 2 adds separate means with suffixes `_A` and `_B`. These reporting metrics carry zero loss weight. The reference is the ×2 pseudo-GT in Stage 1 and HR3 in Stage 2. The official LRLPR test B only supplies LR images and text GT, so these image scores are available on validation.
+
+Both images are clipped to [0, 1] on the common 144 × 64 canvas, using the loader geometry without additional registration. PSNR uses the valid RGB MSE with a floor of 10⁻¹² (120 dB for identical images). SSIM uses an 11 × 11 Gaussian window and the eroded valid mask. LPIPS averages the spatial AlexNet v0.1 distance over valid positions. Invalid input pixels in both images are filled with the same neutral gray to prevent differences in padding from entering the feature extractor. The LPIPS package supplies the calibrated linear weights and loads the ImageNet AlexNet backbone from the torchvision cache or downloads it on first use.
+
+The Stage 2 OCR training target is the manifest transcription. PARSeq receives the reconstructed SR image and cross-entropy is computed against the encoded ground-truth sequence. HR3 supplies the image reference.
 
 Pass `--resume <run_dir>/checkpoint_last.pth` to continue an interrupted primary run. Use `checkpoint_extended_last.pth` for an interrupted control extension. Keep the matching raw SR weights in the same directory as the trainer checkpoint.
+
+## LRLPR-26 split
+
+Build the scene manifest before generating bursts. Run from the repository root with the extracted official dataset.
+
+```bash
+uv run python task_driven_sr/training/lrlpr_split.py ~/datasets/LRLPR-26 ~/datasets/RESTORE_LRLPR26/splits/v1/lrlpr.csv
+```
+
+Each row identifies a source directory relative to the dataset root, its scenario, layout, trimmed official plate text, split and membership in the earlier 512-scene diagnostic. All occurrences of a plate stay together. The diagnostic plates stay in training. The official test takes precedence for the single overlapping plate, `MIQ4C10`. Its training track is marked `excluded_test_overlap`. Generate synthetic frames only for rows with `split=train`.
+
+| Scenario | Training scenes | Validation scenes (Brazilian / Mercosur) | Official test scenes |
+| --- | ---: | ---: | ---: |
+| A | 9,000 | 1,000 (500 / 500) | 0 |
+| B | 8,999 | 1,000 (200 / 800) | 3,000 |
+
+The v1 CSV has SHA-256 `43acd23fce28939345cd2aa19ce1d4c41a0c02bae7db6c9b4fbb609ccde19e06`. The official test provides five real LR frames and a transcription per track for evaluating recognition.

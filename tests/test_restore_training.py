@@ -1,9 +1,17 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+import torch
+from srforge.data import Entry
 
 from task_driven_sr.training.data import UFPRBurstDataset
 from task_driven_sr.training.study import StudySampler
-from task_driven_sr.training.study_data import PlateMixture
+from task_driven_sr.training.study_data import LRLPRMixture, PlateMixture
+from task_driven_sr.training import study_ocr
+from task_driven_sr.training.study_metrics import PlateImageQuality, image_quality_metrics
 from task_driven_sr.training.train import load_config
 
 
@@ -11,13 +19,13 @@ CONFIG = Path(__file__).resolve().parents[1] / "configs/restore/train.yaml"
 
 
 def test_restore_matrix_uses_shared_update_budgets_and_matching_stage_one_weights():
-    real = {"ufpr"}
-    pair = real | {"ufpr_synth"}
-    full = pair | {"elp", "ukr"}
+    a = {"lrlpr_a": 100}
+    full = {"lrlpr_a": 20, "lrlpr_b": 20, "lrlpr_synth": 40, "elp": 5, "ukr": 15}
     variants = {
-        "01_rlprr": set(), "02_real_scratch": real, "03_real_pretrained": real,
-        "04_real_synth": pair, "05_full": full, "06_full_no_ce": full,
-        "07_full_scratch": full,
+        "01_rlprr": {}, "02_a_real_scratch": a, "03_a_real_pretrained": a,
+        "04_ab_real": {"lrlpr_a": 50, "lrlpr_b": 50},
+        "05_real_synth": {"lrlpr_a": 25, "lrlpr_b": 25, "lrlpr_synth": 50},
+        "06_full": full, "07_full_no_ce": full, "08_full_scratch": full,
     }
     destinations = set()
     for model in ("rams", "sbfburst", "fastmagnat"):
@@ -33,12 +41,13 @@ def test_restore_matrix_uses_shared_update_budgets_and_matching_stage_one_weight
                 assert cfg.training.epochs == 100 and cfg.training.updates_per_epoch == 11
                 stage_one_weights = destination / f"{model}_last.pth"
                 continue
-            assert set(cfg.dataset.training.params.sources) == sources
-            assert set(cfg.data.source_weights.values()) == {1}
-            assert cfg.dataset.validation.params.split == "validation"
-            assert cfg.dataset.validation.params.label_manifest == cfg.dataset.training.params.paths.ufpr_labels
+            assert cfg.dataset.training.params.sources == sources
+            assert cfg.dataset.training.params.split == "train"
+            assert cfg.dataset.validation.params.split == "val"
+            assert cfg.dataset.validation.params.sources == {"lrlpr_a": 1, "lrlpr_b": 1}
+            assert cfg.dataset.validation.params.paths.lrlpr_split == cfg.dataset.training.params.paths.lrlpr_split
             assert cfg.checkpoint_hook.params.plate_selection
-            assert cfg.parseq_ce.params.weight == (0.0 if variant == "06_full_no_ce" else 0.02)
+            assert cfg.parseq_ce.params.weight == (0.0 if variant == "07_full_no_ce" else 0.02)
             assert cfg.training.updates_per_epoch == 220
             if variant.endswith("_scratch"):
                 assert cfg.model.params.weights_path is None
@@ -47,7 +56,76 @@ def test_restore_matrix_uses_shared_update_budgets_and_matching_stage_one_weight
             else:
                 assert Path(cfg.model.params.weights_path) == stage_one_weights
                 assert cfg.training.epochs == 50
-    assert len(destinations) == 21
+    assert len(destinations) == 24
+
+
+def test_stage_two_excludes_reserved_plates_and_checks_synthetic_parent(tmp_path):
+    split = tmp_path / "lrlpr.csv"
+    split.write_text("scene_relpath,scenario,plate_text,split\n"
+                     "track_a,A,TRAIN01,train\ntrack_b,B,VALID02,val\ntest_b,B,TEST003,test\n")
+    paths = {"lrlpr_split": split, "lrlpr": tmp_path}
+    base = dict(split="train", reference_first=False, lr_size=(32, 72), hr_size=(64, 144))
+    synth = dict(split="train", label="TRAIN01", scene_relpath="track_a", scenario="A", source_hr_name="hr-003.png",
+                 frame_names=list("123456789"), reference_frame_name="5")
+    for source in ("lrlpr_synth", "elp", "ukr"):
+        paths[source] = tmp_path / source
+        paths[source].mkdir()
+        rows = [synth] if source == "lrlpr_synth" else [
+            dict(synth, scene_relpath=f"scene{i}", label=label, source_annotation_name="boxes.txt")
+            for i, label in enumerate(("TRAIN04", "VALID02", "TEST003"))]
+        (paths[source] / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    weights = {"lrlpr_a": 25, "lrlpr_synth": 50, "elp": 10, "ukr": 15}
+    ds = LRLPRMixture(paths, weights, **base)
+    assert [(s.source, s.label) for s in ds.samples] == [
+        ("lrlpr_a", "TRAIN01"), ("lrlpr_synth", "TRAIN01"), ("elp", "TRAIN04"), ("ukr", "TRAIN04")]
+    assert ds.samples[-1].annotation == paths["ukr"] / "scene0/boxes.txt"
+    assert ds.samples[0].frames[4] == "lr-003.png"
+    val = LRLPRMixture(paths, {"lrlpr_b": 1}, **(base | {"split": "val"}))
+    assert [(s.scenario, s.label, s.hr) for s in val.samples] == [("B", "VALID02", "hr-003.jpg")]
+    (paths["lrlpr_synth"] / "manifest.jsonl").write_text(json.dumps(dict(synth, label="VALID02")))
+    with pytest.raises(ValueError, match="disagrees"):
+        LRLPRMixture(paths, weights, **base)
+
+
+def test_stage_two_ocr_groups_mixed_batches_before_macro_exact_and_corpus_cer(monkeypatch):
+    # The reader always returns "A". The batches have different sizes and scenario membership.
+    reader = SimpleNamespace(config=SimpleNamespace(alphabet="A_", pad_char="_"),
+                             predict_probabilities=lambda images: [np.array([[1., 0.]])] * len(images))
+    monkeypatch.setattr(study_ocr, "FastPlateONNXPredictor", lambda *args, **kwargs: reader)
+    metric = study_ocr.ScenarioPlateOCR(".", name="plate_ocr", weight=0)
+    def score(labels, scenarios):
+        return metric(Entry(sr=torch.zeros(len(labels), 3, 4, 8), label=labels, scenario=scenarios))
+    scores = score(["A", "AB"], ["B", "A"])
+    scores.add_scores(score(["B"], ["A"]))
+    result = study_ocr.scenario_plate_metrics(scores["plate_ocr"].as_raw())
+    assert result == pytest.approx({
+        "plate_exact_match_A": 0, "plate_exact_match_B": 1, "plate_exact_match": 0.5,
+        "cer_A": 2 / 3, "cer_B": 0, "cer": 0.5})
+
+
+def test_image_quality_ignores_padding_and_weights_each_scene_once(monkeypatch):
+    import lpips
+    from functools import partial
+
+    # Run the LPIPS pipeline in offline CI without fetching ImageNet backbone weights.
+    monkeypatch.setattr(lpips, "LPIPS", partial(lpips.LPIPS, pnet_rand=True, verbose=False))
+    metric = PlateImageQuality(device="cpu", name="image_quality", weight=0)
+    hr = torch.full((3, 3, 48, 80), 0.5)
+    mask = torch.zeros(3, 1, 48, 80)
+    mask[:, :, 8:40] = 1
+    sr = hr.clone()
+    sr[1:] += 0.25
+    entry = Entry(sr=sr, hr=hr, mask=mask, scenario=["A", "B", "B"])
+    before = image_quality_metrics(metric(entry)["image_quality"].as_raw())
+    entry.sr = torch.where(mask.bool(), sr, torch.ones_like(sr))
+    after = image_quality_metrics(metric(entry)["image_quality"].as_raw())
+    assert after == pytest.approx(before)
+    assert after["psnr_A"] == pytest.approx(120)
+    assert after["psnr_B"] == pytest.approx(-20 * np.log10(0.25))
+    assert after["ssim_A"] == pytest.approx(1) and after["ssim_B"] < 1
+    assert after["lpips_A"] == pytest.approx(0) and after["lpips_B"] > 0
+    for name in ("psnr", "ssim", "lpips"):
+        assert after[name] == pytest.approx((after[f"{name}_A"] + 2 * after[f"{name}_B"]) / 3)
 
 
 def test_ufpr_uses_resolved_labels_for_supervision_validation_and_split_isolation(tmp_path):

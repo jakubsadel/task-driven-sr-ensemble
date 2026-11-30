@@ -1,10 +1,10 @@
 # @package _global_
 defaults:
   - /stage: finetune
-  - /data: full
+  - /data: a_real
   - _self_
 
 variant:
-  name: 07_full_scratch
+  name: 02_a_real_scratch
   sr_initial_weights: null
   match_pretrain_updates: true

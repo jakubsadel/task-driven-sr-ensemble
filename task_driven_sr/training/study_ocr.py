@@ -7,6 +7,7 @@ import torch
 from srforge.metrics import Metric
 
 from task_driven_sr.inference.ocr.fastplate_onnx import FastPlateONNXPredictor, decode_plate
+from task_driven_sr.training.study_metrics import scenario_parts
 
 
 def edit_distance(a: str, b: str) -> int:
@@ -42,3 +43,27 @@ class PlateOCR(Metric):
             "edits": sr.new_tensor([edit_distance(pred, gt) for pred, gt in pairs]),
             "chars": sr.new_tensor([len(gt) for gt in label]),
         }
+
+
+class ScenarioPlateOCR(PlateOCR):
+    """Score each SR once and accumulate separate counts for real A and B."""
+
+    def calculate_score(self, sr: torch.Tensor, label: Sequence[str], scenario: Sequence[str]):
+        reads = super().calculate_score(sr, label)
+        return scenario_parts(reads, scenario)
+
+
+def scenario_plate_metrics(parts):
+    """Compute exact match per scene and corpus CER from accumulated OCR counts."""
+    sums = {key: values.double().sum().item() for key, values in parts.items()}
+    a, b = sums["A_scenes"], sums["B_scenes"]
+    if min(a, b, sums["A_chars"], sums["B_chars"]) <= 0:
+        raise ValueError("Both validation scenarios need labeled plates")
+    metrics = {}
+    for group in ("A", "B"):
+        metrics[f"plate_exact_match_{group}"] = sums[f"{group}_exact"] / sums[f"{group}_scenes"]
+        metrics[f"cer_{group}"] = sums[f"{group}_edits"] / sums[f"{group}_chars"]
+    # Divide once so an equal macro score ties even when the hits move between A and B.
+    metrics["plate_exact_match"] = (sums["A_exact"] * b + sums["B_exact"] * a) / (2 * a * b)
+    metrics["cer"] = (sums["A_edits"] + sums["B_edits"]) / (sums["A_chars"] + sums["B_chars"])
+    return metrics

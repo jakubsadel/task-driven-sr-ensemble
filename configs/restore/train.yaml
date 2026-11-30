@@ -20,11 +20,12 @@ paths:
   output_root: ${oc.env:RESTORE_OUTPUT_ROOT,outputs/restore}
   rlpr: ${paths.data_root}/RLPR-v2/Dataset
   rlpr_splits: ${paths.data_root}/RLPR-v2/restore_splits
-  ufpr: ${paths.data_root}/UFPR_plates
-  ufpr_synth: ${paths.data_root}/UFPR_plates_synthburst_v2_final_rams9
-  ufpr_labels: ${paths.ufpr_synth}/hr_selection.csv
+  lrlpr: ${paths.data_root}/LRLPR-26
+  study_root: ${paths.data_root}/RESTORE_LRLPR26
+  lrlpr_split: ${paths.study_root}/splits/v1/lrlpr.csv
+  lrlpr_synth: ${paths.study_root}/synth/v5
   elp: ${paths.data_root}/elp_europe_stage4_xlpsr_like_gated_rams9
-  ukr: ${paths.data_root}/synth_ukr_dataset
+  ukr: ${paths.study_root}/synth/ukr-v5
   checkpoints: checkpoints
 
 output_dir: ${paths.output_root}/${architecture}/${variant.name}/seed-${study.seed}
@@ -83,3 +84,7 @@ sobel:
   _target: task_driven_sr.training.losses.MaskedSobelLoss
   params: {name: sobel_mse, weight: 0.1, squared: true}
   io: {inputs: {sr: sr, hr: hr, mask: hr_valid_mask}}
+image_quality:
+  _target: task_driven_sr.training.study_metrics.PlateImageQuality
+  params: {name: image_quality, weight: 0.0, device: "${system.device}"}
+  io: {inputs: {sr: sr, hr: hr, mask: hr_valid_mask, scenario: scenario}}
