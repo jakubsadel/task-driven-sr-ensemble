@@ -30,27 +30,10 @@ class PARSeqPilotLoss(nn.Module):
             self.teacher = FrozenPARSeq(str(Path(checkpoints) / "parseq/parseq-bb5792a6.pt"), decode_ar=True)
         self.eval()
 
-    def _teacher_forced_logits(self, sr: Tensor, prefix: Tensor) -> Tensor:
-        model = self.teacher.model
-        images = F.interpolate(sr.float().clamp(0, 1), (32, 128), mode="bicubic", align_corners=False, antialias=True).clamp(0, 1)
-        memory = model.encoder(images.mul(2).sub(1))
-        length = prefix.shape[1]
-        causal = torch.ones((length, length), dtype=torch.bool, device=sr.device).triu(1)
-        tokenizer = self.teacher.tokenizer
-        padding = (prefix == tokenizer.pad_id) | (prefix == tokenizer.eos_id)
-        hidden = model.decode(prefix, memory, tgt_mask=causal, query_mask=causal, padding_mask=padding)
-        return model.head(hidden)
-
     def forward(self, sr: Tensor, labels: list[str], brazilian: list[bool]) -> Tensor:
-        _validate_batch(sr, labels, brazilian)
-        if max(map(len, labels)) > self.teacher.model.max_label_length:
-            raise ValueError("Plate exceeds PARSeq's maximum label length")
-        tokenizer = self.teacher.tokenizer
-        tokens = tokenizer.encode(labels, torch.device("cpu")).to(sr.device)
-        logits = self._teacher_forced_logits(sr, tokens[:, :-1])
-        targets = tokens[:, 1:]
-        ce = F.cross_entropy(logits.float().transpose(1, 2), targets, ignore_index=tokenizer.pad_id, reduction="none")
-        return (ce.sum(1) / targets.ne(tokenizer.pad_id).sum(1)).mean()
+        if len(brazilian) != len(labels):
+            raise ValueError("Expected one layout flag per plate")
+        return self.teacher.plate_cross_entropy(sr, labels).mean()
 
 
 def _plate_ctc(logits: Tensor, labels: list[str], brazilian: list[bool], char_ids: dict[str, int]) -> Tensor:

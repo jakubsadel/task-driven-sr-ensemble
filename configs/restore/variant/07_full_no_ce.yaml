@@ -10,3 +10,6 @@ variant:
   match_pretrain_updates: false
 parseq_ce:
   params: {weight: 0.0}
+loss:
+  params:
+    schedule: {5: "${ref:image_loss}"}

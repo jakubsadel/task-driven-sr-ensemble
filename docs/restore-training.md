@@ -46,7 +46,7 @@ Stage 1 optimizes masked RGB L1 plus 0.1 × Sobel MSE. Stage 2 adds 0.05 × SR-t
 
 For the OCR-enabled variants, train epochs 1–5 with the image objective alone. **Starting with epoch 6**, add frozen PARSeq with the pilot's full 128 × 32 RGB input and autoregressive character cross-entropy against the manifest transcription. Variant 07 is the image-only control. The RAMS pilot on the full mixture gave an OCR weight of 0.001603 for this start. [Pilot protocol and results](rams-ocr-pilot.md)
 
-The shared Stage 2 recipe already selects the OCR objective at zero-based epoch 5. Its current implementation uses the earlier padded, non-autoregressive PARSeq with weight 0.02. The selected autoregressive loss is implemented in the pilot. [Stage 2 recipe](../configs/restore/stage/finetune.yaml) · [Pilot loss](../task_driven_sr/training/pilot_sequence_loss.py)
+The pilot and the shared Stage 2 recipe use the same loss. PARSeq predicts each character from the preceding ground-truth characters. The loss averages over the characters and EOS of each plate, then over plates. All OCR-enabled variants use the same coefficient across architectures and mixtures. Its calibration targeted 10% of the image-loss gradient norm on RAMS with the full mixture. The gradient ratio on SBFBurst, FastMagNAt and other mixtures has yet to be measured. [Stage 2 recipe](../configs/restore/stage/finetune.yaml) · [Shared PARSeq implementation](../task_driven_sr/training/parseq.py)
 
 ## Results and resumption
 

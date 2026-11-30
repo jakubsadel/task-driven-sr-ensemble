@@ -247,5 +247,27 @@ class FrozenPARSeq(nn.Module):
     def forward(self, image: Tensor) -> Tensor:
         return self.model(self.tokenizer, image)
 
+    def plate_cross_entropy(self, sr: Tensor, labels: Sequence[str]) -> Tensor:
+        """Causal character CE per plate, averaged over its GT characters and EOS."""
+        if sr.ndim != 4 or sr.shape[1] != 3 or sr.shape[0] != len(labels):
+            raise ValueError("Expected one transcription per BCHW RGB plate image")
+        if not labels or any(not (s.isascii() and s.isalnum()) for s in labels):
+            raise ValueError("Expected nonempty, clean ASCII alphanumeric plate labels")
+        if max(map(len, labels)) > self.model.max_label_length:
+            raise ValueError("Plate exceeds PARSeq's maximum label length")
+
+        images = F.interpolate(sr.float().clamp(0, 1), (32, 128), mode="bicubic",
+                               align_corners=False, antialias=True)
+        memory = self.model.encoder(images.clamp(0, 1).mul(2).sub(1))
+        tokens = self.tokenizer.encode(list(labels), torch.device("cpu")).to(sr.device)
+        prefix, targets = tokens[:, :-1], tokens[:, 1:]
+        steps = prefix.shape[1]
+        causal = torch.ones((steps, steps), dtype=torch.bool, device=sr.device).triu(1)
+        padding = (prefix == self.tokenizer.pad_id) | (prefix == self.tokenizer.eos_id)
+        hidden = self.model.decode(prefix, memory, tgt_mask=causal, query_mask=causal, padding_mask=padding)
+        logits = self.model.head(hidden).float().transpose(1, 2)
+        ce = F.cross_entropy(logits, targets, ignore_index=self.tokenizer.pad_id, reduction="none")
+        return ce.sum(1) / targets.ne(self.tokenizer.pad_id).sum(1)
+
 
 __all__ = ["CharsetAdapter", "FrozenPARSeq", "FULL_CHARSET", "PARSeq", "Tokenizer"]

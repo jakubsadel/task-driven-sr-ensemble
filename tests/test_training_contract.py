@@ -106,7 +106,8 @@ def test_ufpr_repeat_and_reference_first_contract(tmp_path: Path) -> None:
         )
 
 
-def test_frozen_parseq_keeps_eval_and_backpropagates_to_sr(tmp_path: Path) -> None:
+@pytest.fixture
+def tiny_parseq(tmp_path: Path) -> FrozenPARSeq:
     from task_driven_sr.training.parseq import PARSeq
 
     model_kwargs = {
@@ -125,7 +126,11 @@ def test_frozen_parseq_keeps_eval_and_backpropagates_to_sr(tmp_path: Path) -> No
     }
     weights = tmp_path / "tiny_parseq.pth"
     torch.save(PARSeq(**model_kwargs).state_dict(), weights)
-    recognizer = FrozenPARSeq(str(weights), **model_kwargs)
+    return FrozenPARSeq(str(weights), **model_kwargs)
+
+
+def test_frozen_parseq_keeps_eval_and_backpropagates_to_sr(tiny_parseq) -> None:
+    recognizer = tiny_parseq
     recognizer.train(True)
     sr = torch.rand(1, 3, 16, 36, requires_grad=True)
     recognizer(prepare_parseq_input(sr)).mean().backward()
@@ -134,6 +139,31 @@ def test_frozen_parseq_keeps_eval_and_backpropagates_to_sr(tmp_path: Path) -> No
     assert all(not parameter.requires_grad for parameter in recognizer.parameters())
     assert sr.grad is not None and torch.count_nonzero(sr.grad) > 0
     assert all(parameter.grad is None for parameter in recognizer.parameters())
+
+
+def test_parseq_plate_ce_matches_stepwise_gt_prefixes_including_eos(tiny_parseq):
+    import torch.nn.functional as F
+
+    sr = torch.rand(2, 3, 64, 144, requires_grad=True)
+    labels = ["ABC1D23", "AA1"]
+    actual = tiny_parseq.plate_cross_entropy(sr, labels)
+    with torch.no_grad():
+        images = F.interpolate(sr, (32, 128), mode="bicubic", align_corners=False, antialias=True)
+        memory = tiny_parseq.model.encoder(images.clamp(0, 1) * 2 - 1)
+        expected = []
+        for row, label in enumerate(labels):
+            tokens = tiny_parseq.tokenizer.encode([label], sr.device)
+            losses = []
+            for step in range(len(label) + 1):
+                prefix = tokens[:, :step + 1]
+                mask = torch.ones(step + 1, step + 1, dtype=torch.bool).triu(1)
+                hidden = tiny_parseq.model.decode(prefix, memory[row:row+1], tgt_mask=mask, query_mask=mask)
+                losses.append(F.cross_entropy(tiny_parseq.model.head(hidden[:, -1]), tokens[:, step + 1]))
+            expected.append(torch.stack(losses).mean())
+    torch.testing.assert_close(actual, torch.stack(expected))
+    actual.mean().backward()
+    assert sr.grad.isfinite().all() and sr.grad.abs().sum() > 0
+    assert all(parameter.grad is None for parameter in tiny_parseq.parameters())
 
 
 def test_recipes_preserve_masked_rgb_training_objective() -> None:

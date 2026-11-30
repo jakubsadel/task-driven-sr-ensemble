@@ -46,10 +46,8 @@ model:
     architecture: ${architecture}
     pwc_weights_path: ${paths.checkpoints}/pwc/pwcnet-network-default.pth
     weights_path: ${variant.sr_initial_weights}
-    use_ocr: ${stage.use_parseq}
-    parseq_weights_path: ${paths.checkpoints}/parseq/parseq-bb5792a6.pt
     device: ${system.device}
-  io: {inputs: {lrs: lrs}, outputs: "${stage.outputs}"}
+  io: {inputs: {lrs: lrs}, outputs: sr}
 
 optimizer:
   _target: torch.optim.AdamW

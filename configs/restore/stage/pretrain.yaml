@@ -2,8 +2,6 @@
 stage:
   epochs: ${study.pretrain_epochs}
   updates_per_epoch: ${study.pretrain_updates_per_epoch}
-  outputs: sr
-  use_parseq: false
 dataset:
   training:
     _target: task_driven_sr.training.data.RLPRBurstDataset

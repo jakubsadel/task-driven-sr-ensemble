@@ -6,7 +6,7 @@ import torch
 import torch.nn.functional as F
 from srforge.metrics import Metric
 
-from task_driven_sr.training.parseq import CharsetAdapter, FULL_CHARSET, Tokenizer
+from task_driven_sr.training.parseq import CharsetAdapter, FrozenPARSeq, FULL_CHARSET, Tokenizer
 
 
 class MaskedSobelLoss(Metric):
@@ -101,4 +101,17 @@ class PARSeqCrossEntropyLoss(Metric):
         return torch.where(counts > 0, result, torch.zeros_like(result))
 
 
-__all__ = ["CharacterWeightedL1", "MaskedSobelLoss", "PARSeqCrossEntropyLoss", "SRLRConsistencyLoss"]
+class AutoregressivePARSeqLoss(Metric):
+    best_min = True
+
+    def __init__(self, weights_path: str, device: str, **kwargs):
+        super().__init__(**kwargs)
+        with torch.random.fork_rng(devices=[]):
+            self.teacher = FrozenPARSeq(weights_path, decode_ar=True).to(device)
+
+    def calculate_score(self, sr: torch.Tensor, label: Sequence[str] | str) -> torch.Tensor:
+        return self.teacher.plate_cross_entropy(sr, [label] if isinstance(label, str) else label)
+
+
+__all__ = ["AutoregressivePARSeqLoss", "CharacterWeightedL1", "MaskedSobelLoss",
+           "PARSeqCrossEntropyLoss", "SRLRConsistencyLoss"]
