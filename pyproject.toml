@@ -41,6 +41,7 @@ ensemble = [
   "torch-cluster==1.6.3",
   "torch-spline-conv==1.2.2",
 ]
+ocr-pilot = ["transformers==5.13.1", "onnx>=1.16,<2", "onnxruntime-gpu==1.25.1", "wandb>=0.25,<1"]
 test = ["pytest>=8"]
 
 [project.scripts]

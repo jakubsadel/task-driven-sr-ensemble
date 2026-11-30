@@ -1,0 +1,16 @@
+recipe: configs/restore/train.yaml
+variant: 06_full
+seed: 42
+batch_size: 16
+pretrain_epochs: 100
+pretrain_steps_per_epoch: 11
+warmup_epochs: 5
+comparison_epochs: 10
+steps_per_epoch: 220
+calibration_batches: 32
+calibration_seed: 1719
+gradient_target: 0.1
+max_run_seconds: 7200
+entity: task-driven-misr
+project: xtreme-lpr
+group: rams-ocr-pilot-seed42
