@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 from typing import Sequence
 
@@ -11,7 +12,7 @@ from srforge import init
 from srforge.config import ConfigResolver as _ConfigResolver  # registers ${ref:...}
 from srforge.data.loader import DataLoaderFactory
 
-from task_driven_sr.training.archive import archive_run, configured_archive_root
+from task_driven_sr.training.archive import archive_destination, archive_run, configured_archive_root, pending_epochs
 from task_driven_sr.training.checkpointing import LocalCheckpointHook, restore_local_checkpoint
 from task_driven_sr.training.study import StudySampler, set_study_budget
 
@@ -162,6 +163,11 @@ def run(cfg: DictConfig, *, resume: str | None = None):
         identity = {"id": tracker.run_id, "name": tracker.run_name, "path": tracker.run_path,
                     "group": cfg.tracker.params.get("group")}
         (output_dir / "wandb-run.json").write_text(json.dumps(identity, indent=2) + "\n")
+    archive_root = configured_archive_root(cfg.paths.get("archive_root"))
+    if archive_root is not None and os.name == "posix":
+        for hook in trainer.hooks:
+            if isinstance(hook, LocalCheckpointHook) and hook.archive_epochs:
+                hook.epoch_storage = pending_epochs(archive_destination(output_dir, archive_root))
     resume_path = resume or cfg.get("resume")
     checkpoint = None
     if resume_path:
@@ -174,7 +180,6 @@ def run(cfg: DictConfig, *, resume: str | None = None):
         if isinstance(hook, LocalCheckpointHook):
             hook.publish_final()
     tracker.finish(0)
-    archive_root = configured_archive_root(cfg.paths.get("archive_root"))
     if archive_root is not None:
         print(f"Verified training archive at {archive_run(output_dir, archive_root)}")
     return model, trainer

@@ -8,6 +8,7 @@ import torch
 from srforge.training.context import Context
 from srforge.training.hooks import Hook, hooks_into
 from srforge.utils.checkpoint import _restore_rng_states, load_checkpoint, save_checkpoint
+from task_driven_sr.training.archive import offload_epoch
 from task_driven_sr.training.study_ocr import scenario_plate_metrics
 from task_driven_sr.training.study_metrics import image_quality_metrics
 
@@ -27,6 +28,7 @@ class LocalCheckpointHook(Hook):
         self.primary_epochs = primary_epochs
         self.best_ocr = None
         self.archive_epochs = archive_epochs
+        self.epoch_storage: Path | None = None
         self.frozen_names: set[str] = set()
         self.last_suffix = None
 
@@ -45,6 +47,8 @@ class LocalCheckpointHook(Hook):
                     raise ValueError(f"Frozen weights disagree with the epoch archive in {folder}")
             elif frozen:
                 _save_weights(frozen, base)
+            if frozen and self.epoch_storage is not None:
+                offload_epoch(base, self.epoch_storage)
         if ctx.best_losses is not None:
             value = ctx.best_losses.get("total")
             self.best_loss = None if value is None else float(value)
@@ -92,7 +96,10 @@ class LocalCheckpointHook(Hook):
             state = ctx.model.sr.state_dict()
             for name in self.frozen_names:
                 del state[name]
-            _save_weights(state, self.output_dir / "epochs" / f"{ctx.epoch + 1:03d}.pth")
+            path = self.output_dir / "epochs" / f"{ctx.epoch + 1:03d}.pth"
+            _save_weights(state, path)
+            if self.epoch_storage is not None:
+                offload_epoch(path, self.epoch_storage)
 
     @staticmethod
     def _plain_metrics(metrics: dict) -> dict:
