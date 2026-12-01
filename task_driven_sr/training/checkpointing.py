@@ -88,6 +88,8 @@ class LocalCheckpointHook(Hook):
             flattened = {f"train/{key}": value for key, value in train_metrics.items()}
             flattened.update({f"validation/{key}": value for key, value in val_metrics.items()})
             self.tracker.log_metrics(flattened, step=int(ctx.epoch))
+            # Without a commit W&B holds the epoch back until the next one starts.
+            self.tracker.commit(step=int(ctx.epoch))
         suffixes = []
         extended = self.primary_epochs is not None and ctx.epoch >= self.primary_epochs
         improved = self.best_loss is None or value < self.best_loss
