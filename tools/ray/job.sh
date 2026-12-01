@@ -7,6 +7,8 @@
 #   rayrun --node-group kp-desktops13 --num-gpus 1 -- \
 #       bash tools/ray/job.sh train <sealed W&B key> <model>:<variant> [<model>:<variant> ...] [-- overrides]
 #
+# Jobs can land on different pods, each with its own key. Pass one sealed copy per pod,
+# separated by commas; each pod uses the copy it can open.
 # probe creates the worker's RSA key and prints its public half. Everything on a job's
 # command line is visible on the dashboard, so the W&B key travels sealed with that key
 # (tools/ray/seal_wandb_key.py). The NAS share is read-only. The bundle comes from it once
@@ -32,15 +34,25 @@ fetch() {  # copy the bundle from the NAS, verify it, extract it once
     rm -f "$WS/$BUNDLE.tar"
 }
 
-decrypt() {  # decrypt <base64 RSA-OAEP ciphertext> sealed with the probe's public key
+decrypt() {  # decrypt <ciphertext>[,<ciphertext>...]: the copy sealed with this pod's public key
     KEY=$KEY python - "$1" <<'PY'
 import base64, os, sys
 from pathlib import Path
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
-private = serialization.load_pem_private_key(Path(os.environ["KEY"]).read_bytes(), password=None)
+key = Path(os.environ["KEY"])
+if not key.is_file():
+    sys.exit(f"No worker key in {key}: run `job.sh probe` on this pod and reseal the W&B key")
+private = serialization.load_pem_private_key(key.read_bytes(), password=None)
 oaep = padding.OAEP(mgf=padding.MGF1(hashes.SHA256()), algorithm=hashes.SHA256(), label=None)
-print(private.decrypt(base64.b64decode(sys.argv[1]), oaep).decode())
+for sealed in sys.argv[1].split(","):
+    try:
+        print(private.decrypt(base64.b64decode(sealed), oaep).decode())
+        break
+    except ValueError:
+        continue
+else:
+    sys.exit("None of the sealed W&B keys belongs to this pod: run `job.sh probe` here and reseal")
 PY
 }
 
@@ -61,7 +73,9 @@ if not key.exists():
 private = serialization.load_pem_private_key(key.read_bytes(), password=None)
 print(private.public_key().public_bytes(serialization.Encoding.PEM,
                                         serialization.PublicFormat.SubjectPublicKeyInfo).decode())
+import socket
 import torch
+print("host", socket.gethostname())
 print("python", platform.python_version(), "torch", torch.__version__, "cuda", torch.cuda.is_available(),
       torch.cuda.get_device_name(0) if torch.cuda.is_available() else "-")
 for module in ("cupy", "torch_geometric", "torch_spline_conv", "torch_cluster", "onnxruntime", "lpips",
