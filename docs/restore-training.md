@@ -46,9 +46,35 @@ Stage 1 optimizes masked RGB L1 plus 0.1 × Sobel MSE. Stage 2 adds 0.05 × SR-t
 
 ### Stage 2 OCR decision (2026-11-30)
 
-For the OCR-enabled variants, train epochs 1–5 with the image objective alone. **Starting with epoch 6**, add frozen PARSeq with weight **0.002** across all architectures and mixtures. PARSeq receives the full 128 × 32 RGB image and predicts each character from the preceding ground-truth characters. The pilot and Stage 2 both average cross-entropy over each plate's characters and EOS, then over plates. Variant 07 is the image-only control. [Stage 2 recipe](../configs/restore/stage/finetune.yaml) · [Shared PARSeq implementation](../task_driven_sr/training/parseq.py)
+For the OCR-enabled variants, train epochs 1–5 with the image objective alone. **Starting with epoch 6**, add frozen PARSeq with a weight per architecture: **0.002** for RAMS and SBFBurst and **0.003** for FastMagNAt, the same for every mixture. Each weight brings the OCR gradient to about 10% of the image gradient, as in `misr-ocr`; see the calibration below. PARSeq receives the full 128 × 32 RGB image and predicts each character from the preceding ground-truth characters. The pilot and Stage 2 both average cross-entropy over each plate's characters and EOS, then over plates. Variant 07 is the image-only control. [Stage 2 recipe](../configs/restore/stage/finetune.yaml) · [Shared PARSeq implementation](../task_driven_sr/training/parseq.py)
 
-After five image-only epochs on the full mixture, the RAMS pilot measured the gradient of each objective with respect to the trainable RAMS parameters on 32 batches. The median ratio of unweighted OCR to image gradient norms was 62.38. The pilot used 0.001603 to target 10%. Applying the study weight of 0.002 to those measurements gives 12.48%. The ratio on SBFBurst, FastMagNAt and other mixtures has yet to be measured. [Pilot protocol](rams-ocr-pilot.md)
+After five image-only epochs on the full mixture, the RAMS pilot measured the gradient of each objective with respect to the trainable RAMS parameters on 32 batches. The median ratio of unweighted OCR to image gradient norms was 62.38. The pilot used 0.001603 to target 10%. Applying the study weight of 0.002 to those measurements gives 12.48%. [Pilot protocol](rams-ocr-pilot.md)
+
+On 2026-12-01 the same measurement was repeated for all three architectures on the shared recipe, starting from the final RLPRR weights of variant 01. Each architecture first trained five image-only epochs of variant 06. Its gradients then accumulated over the training microbatches. The 32 batches of 16 scenes were drawn with sampler seed 1719, as in the pilot. On the pilot's epoch-5 RAMS weights this procedure reproduced the pilot's batches and its median, 62.38. Train and eval mode differ by less than 0.1 percentage points.
+
+| Model | Median OCR/image ratio | Interquartile range | OCR share at 0.002 | Weight for 10% | Median cosine |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| RAMS | 56.86 | 43.6–80.9 | 11.4% | 0.00176 | −0.08 |
+| SBFBurst | 49.85 | 41.5–73.9 | 10.0% | 0.00201 | 0.14 |
+| FastMagNAt | 35.09 | 20.2–48.2 | 7.0% | 0.00285 | 0.00 |
+
+Following `misr-ocr`, each 10% weight is rounded to a mantissa step of 0.5 (1, 1.5, 2, … 9.5). This gives 0.002 for RAMS (11.4%), 0.002 for SBFBurst (10.0%) and 0.003 for FastMagNAt (10.5%). The weights are set as `parseq_weight` in [configs/restore/model](../configs/restore/model). The per-batch spread of the ratio is larger than the rounding.
+
+The same batches also break down the image objective. The table gives medians after five epochs for RAMS / SBFBurst / FastMagNAt. The share is the term's gradient norm divided by the norm of the whole image gradient, so shares do not add up to 100%.
+
+| Term (weight) | Share of the image gradient | Cosine with masked L1 |
+| --- | --- | --- |
+| `masked_l1` (1.0) | 73% / 96% / 98% | 1 |
+| `sobel_mse` (0.1) | 42% / 21% / 24% | 0.57 / 0.12 / −0.06 |
+| `sr_lr_consistency` (0.05) | 11% / 10% / 10% | −0.56 / −0.44 / −0.40 |
+| `char_l1` (0.05) | 4% / 5% / 5% | 1.00 |
+
+- **Consistency:** at the start of Stage 2 this term points along L1, with cosines of 0.76–0.97. After five epochs it points against L1. The LR reference differs from the downsampled HR in brightness, contrast, blur and JPEG. On real LRLPR it is also a separate photograph. Against the LR reference, the HR target itself scores a median L1 of 0.155, while the SR scores 0.08–0.09.
+- **Character L1:** for LRLPR scenes, which have no character boxes, this term equals masked L1. The character boost for ELP and UKR does not change its direction.
+
+On 2026-12-01 the study decided to keep all weights unchanged.
+
+Run the measurement with `python -m task_driven_sr.training.ocr_calibration --weights <model>_last.pth --output calibration.json -- model=<model>`. [Calibration](../task_driven_sr/training/ocr_calibration.py)
 
 ## Results and resumption
 

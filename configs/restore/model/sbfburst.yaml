@@ -1,6 +1,9 @@
 # @package _global_
 architecture: sbfburst
 reference_first: true
+# Stage 2 PARSeq weight: 10% of the image gradient norm after five image-only epochs of 06_full,
+# rounded to a mantissa step of 0.5 as in misr-ocr (10.0%; docs/restore-training.md).
+parseq_weight: 0.002
 training: {batch_size: 4}
 model:
   params: {sbf_mid_channels: 64, sbf_encoder_blocks: 40}

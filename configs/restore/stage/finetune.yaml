@@ -14,7 +14,7 @@ parseq_ce:
   _target: task_driven_sr.training.losses.AutoregressivePARSeqLoss
   params:
     name: parseq_ce
-    weight: 0.002  # 12.48% median OCR-to-image gradient norm on the RAMS calibration batches
+    weight: ${parseq_weight}  # per architecture, set in configs/restore/model
     weights_path: ${paths.checkpoints}/parseq/parseq-bb5792a6.pt
     device: ${system.device}
   io: {inputs: {sr: sr, label: label}}
