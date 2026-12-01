@@ -40,7 +40,8 @@ class MaskedSobelLoss(Metric):
         difference = sr_edges - hr_edges
         error = difference.square() if self.squared else difference.abs()
         if mask is not None:
-            edge_mask = mask.repeat(1, error.shape[1], 1, 1)
+            # The valid mask is the same for every channel; wrappers may pass it per RGB channel.
+            edge_mask = mask[:, :1].expand(-1, error.shape[1], -1, -1)
             return (error * edge_mask).sum((1, 2, 3)) / edge_mask.sum((1, 2, 3)).clamp_min(1)
         return error.mean((1, 2, 3))
 
