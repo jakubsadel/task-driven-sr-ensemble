@@ -26,6 +26,10 @@ paths:
   lrlpr_split: ${paths.study_root}/splits/v1/lrlpr.csv
   lrlpr_synth: ${paths.study_root}/synth/v5
   elp: ${paths.data_root}/elp_europe_stage4_xlpsr_like_gated_rams9
+  # Real HR3 targets registered to their LR3 reference (task_driven_sr.training.lrlpr_registration).
+  lrlpr_registration: ${paths.study_root}/registration/v1/hr3_to_lr3.csv
+  # Most legible HR frame per training track, registered to LR3 (lrlpr_hr_selection).
+  lrlpr_registration_legible: ${paths.study_root}/registration/v1/legible_hr_to_lr3.csv
   ukr: ${paths.study_root}/synth/ukr-v5
   checkpoints: checkpoints
 

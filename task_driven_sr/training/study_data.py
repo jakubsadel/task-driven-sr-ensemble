@@ -29,6 +29,8 @@ class PlateScene:
     frames: tuple[str, ...] = ()
     annotation: Path | None = None
     scenario: str = ""
+    # (sx, sy, tx, ty) registering a real LRLPR HR3 to its LR3 reference, see lrlpr_registration.
+    hr_transform: tuple[float, float, float, float] | None = None
 
 
 def _exported_scenes(source, root, excluded, *, ufpr_records=None, lrlpr_train=None):
@@ -109,9 +111,44 @@ def _ukrainian_frames(hr, lr_size, profile, seed):
     return frames
 
 
+def _degrade_real_burst(frames, profile, rng):
+    """Scene-consistent LR degradation of the xlpsr challenge (blur, contrast, brightness, gamma).
+
+    One base value per scene, jittered per distinct frame. Frames shared by repeated slots stay
+    identical. Inputs and outputs are [3, H, W] tensors in [0, 1].
+    """
+    def draw(name):
+        low, high = profile[f"{name}_range"]
+        return rng.uniform(low, high)
+
+    def jitter(value, name, low=None, high=None):
+        value = value + rng.uniform(-profile[f"{name}_jitter"], profile[f"{name}_jitter"])
+        return float(np.clip(value, low if low is not None else -np.inf, high if high is not None else np.inf))
+
+    base = {name: draw(name) for name in ("blur_sigma", "contrast", "brightness", "gamma")}
+    degraded = {}
+    out = []
+    for frame in frames:
+        key = id(frame)
+        if key not in degraded:
+            image = frame.permute(1, 2, 0).numpy().astype(np.float32)
+            sigma = jitter(base["blur_sigma"], "blur_sigma", 0.0)
+            if sigma > 0:
+                size = max(3, int(np.ceil(sigma * 3.0)) * 2 + 1)
+                image = cv2.GaussianBlur(image, (size, size), sigma)
+            image = (image - 0.5) * jitter(base["contrast"], "contrast", 0.0) + 0.5
+            image = np.clip(image * jitter(base["brightness"], "brightness", 0.0), 0.0, 1.0)
+            image = np.power(image, jitter(base["gamma"], "gamma", 0.05), dtype=np.float32)
+            degraded[key] = torch.from_numpy(np.ascontiguousarray(image)).permute(2, 0, 1).float()
+        out.append(degraded[key])
+    return out
+
+
 class _PlateBursts(Dataset):
-    def __init__(self, reference_first, lr_size, hr_size, **kwargs):
+    def __init__(self, reference_first, lr_size, hr_size, lr_degradation=None, **kwargs):
         super().__init__(**kwargs)
+        # Training-time degradation of real LRLPR LR bursts; None leaves them unchanged.
+        self.lr_degradation = dict(lr_degradation) if lr_degradation else None
         self.samples = []
         self.source_lengths = []
         self.source_weights = []
@@ -138,11 +175,22 @@ class _PlateBursts(Dataset):
         scene = self.samples[index]
         hr = _read_rgb(scene.directory / scene.hr)
         frames = self._read_frames(scene, hr)
+        if self.lr_degradation and scene.source in REAL_SCENARIOS:
+            seed = int(torch.randint(0, 2**31 - 1, (1,)).item())
+            frames = _degrade_real_burst(frames, self.lr_degradation, np.random.default_rng(seed))
+        if scene.hr_transform is None:
+            target, valid = _image_tensor(hr, self.hr_size), _valid_mask(hr.shape[:2], self.hr_size)
+        else:
+            from .lrlpr_registration import registered_hr
+
+            warped, mask = registered_hr(hr, scene.hr_transform, self.hr_size)
+            target = torch.from_numpy(np.ascontiguousarray(warped)).permute(2, 0, 1).float().div_(255.0)
+            valid = torch.from_numpy(mask)[None].float()
         return Entry(
             name=f"{scene.source}_{scene.directory.name}_{scene.hr}", label=scene.label,
             source=scene.source, scenario=scene.scenario,
             lrs=torch.stack([frames[i] for i in self.order]), lr_ref=frames[4],
-            hr=_image_tensor(hr, self.hr_size), hr_valid_mask=_valid_mask(hr.shape[:2], self.hr_size),
+            hr=target, hr_valid_mask=valid,
             char_mask=_char_mask(scene.annotation, hr.shape[:2], self.hr_size),
         )
 
@@ -172,11 +220,22 @@ def _read_lrlpr_split(path, split):
 class LRLPRMixture(_PlateBursts):
     """Real LRLPR tracks and offline synthetic training bursts from the article split."""
 
-    def __init__(self, paths, sources, split, reference_first, lr_size, hr_size, **kwargs):
+    def __init__(self, paths, sources, split, reference_first, lr_size, hr_size, register_hr=True,
+                 hr_choice="hr3", **kwargs):
         super().__init__(reference_first, lr_size, hr_size, **kwargs)
         if split not in ("train", "val"):
             raise ValueError("The Stage 2 dataset accepts train or val")
+        if hr_choice not in ("hr3", "legible") or (hr_choice == "legible" and (split != "train" or not register_hr)):
+            raise ValueError("hr_choice='legible' applies to registered training targets only")
         selected, reserved = _read_lrlpr_split(paths["lrlpr_split"], split)
+        registration = None
+        key = "lrlpr_registration_legible" if hr_choice == "legible" else "lrlpr_registration"
+        if register_hr and paths.get(key):
+            from .lrlpr_registration import read_registration
+
+            registration = read_registration(paths[key])
+        elif hr_choice == "legible":
+            raise ValueError(f"hr_choice='legible' needs paths.{key}")
         for source, weight in sources.items():
             if source in REAL_SCENARIOS:
                 scenario = REAL_SCENARIOS[source]
@@ -184,8 +243,13 @@ class LRLPRMixture(_PlateBursts):
                 suffix = LRLPR_SUFFIX[scenario]
                 hr = f"hr-003{suffix}"
                 frames = tuple(f"lr-{i:03}{suffix}" for i in UFPR_REPEAT9)
-                scenes = (PlateScene(source, root / rel, row["plate_text"], hr, frames, scenario=scenario)
-                          for rel, row in selected.items() if row["scenario"] == scenario)
+                rels = [rel for rel, row in selected.items() if row["scenario"] == scenario]
+                if registration is not None and (missing := [rel for rel in rels if rel not in registration]):
+                    raise ValueError(f"{len(missing)} {source} scenes lack an HR registration, e.g. {missing[0]}")
+                scenes = (PlateScene(source, root / rel, selected[rel]["plate_text"],
+                                     (registration[rel][0] or hr) if registration else hr, frames, scenario=scenario,
+                                     hr_transform=None if registration is None else registration[rel][1])
+                          for rel in rels)
             elif split == "train" and source in ("lrlpr_synth", "elp", "ukr"):
                 scenes = _exported_scenes(source, Path(paths[source]).expanduser(), reserved, lrlpr_train=selected)
             else:
