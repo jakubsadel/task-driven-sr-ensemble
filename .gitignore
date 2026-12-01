@@ -16,3 +16,7 @@ configs/paths.local.yaml
 configs/restore/paths.local.yaml
 .env
 .env.*
+
+# rayrun runtime env with the internal GitLab token and Ray worker keys (docs/restore-cluster.md)
+runtime_env.yaml
+tools/ray/*.pem

@@ -1,0 +1,73 @@
+# One RESTORE run as a managed job on the RAu5 fleet (SkyPilot). The API server answers uploads
+# with 502, so code and data come from the read-only NAS storage restorenas-superresolution/xlpsr
+# (\\157.158.77.125\main\Datasets\SuperResolution\xlpsr). Copy the tars and their .sha256 there
+# (tools/cluster/build_code.sh, tools/cluster/build_bundle.sh). The pod's disk does not survive the
+# job, so every epoch goes to W&B. RUN_ID fixes the W&B run, so a managed-job restart after a node
+# failure continues from the run's latest uploaded epoch. See docs/restore-cluster.md.
+#
+#   export WANDB_API_KEY=...   # e.g. from ~/.netrc
+#   sky jobs launch -n sbfburst-06_full fleet/restore-train.yaml --secret WANDB_API_KEY \
+#     --env CODE=restore-code-<sha> --env MODEL=sbfburst --env VARIANT=06_full \
+#     --env RUN_ID=$(python -c "import wandb; print(wandb.util.generate_id())")
+#
+# The 5090 node (wielka-karta) is a WSL host; its default open-file limit (1024) is too low for
+# the data loaders, hence the ulimit below.
+name: restore-train
+resources:
+  infra: kubernetes/in-cluster
+  accelerators: RTX5090:1
+  cpus: 8+
+  memory: 32+
+  image_id: docker:nvcr.io/nvidia/pytorch:25.06-py3
+volumes:
+  /data/xlpsr: restorenas-superresolution/xlpsr
+envs:
+  CODE: ""
+  BUNDLE: restore-bundle-20261201
+  MODEL: ""
+  VARIANT: ""
+  RUN_ID: ""
+  OVERRIDES: ""  # extra Hydra/OmegaConf key=value pairs, space separated
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "1"
+  PYTHONUNBUFFERED: "1"
+  SRFORGE_NO_VERSION_CHECK: "1"
+secrets:
+  WANDB_API_KEY: null
+setup: |
+  set -euo pipefail
+  for v in CODE MODEL VARIANT RUN_ID; do test -n "${!v}" || { echo "set --env $v"; exit 1; }; done
+  fetch() {  # fetch <tar on the NAS> <target dir>: copy, verify, extract once
+    local tar=$1 target=$2
+    [ -f "$target/.complete" ] && return
+    mkdir -p /datasets/restore/tar
+    cp "/data/xlpsr/$tar" "/data/xlpsr/$tar.sha256" /datasets/restore/tar/
+    (cd /datasets/restore/tar && sha256sum -c "$tar.sha256")
+    rm -rf "$target" && mkdir -p "$target" && tar -xf "/datasets/restore/tar/$tar" -C "$target"
+    if [ -f "$target/sha256.txt" ]; then (cd "$target" && sha256sum --quiet -c sha256.txt); fi
+    touch "$target/.complete"
+    rm -f "/datasets/restore/tar/$tar"
+  }
+  fetch "$BUNDLE.tar" "/datasets/restore/$BUNDLE"
+  fetch "$CODE.tar" "/datasets/restore/$CODE"
+  cd "/datasets/restore/$CODE"
+  # A venv of its own with the PyPI CUDA 12.8 wheels the Ray workers use, not NGC's torch build
+  # (PyG and CuPy wheels are built against PyPI torch). NGC sets PIP_CONSTRAINT; ignore it here.
+  if [ ! -f .venv/.complete ]; then
+    rm -rf .venv && python3 -m venv .venv
+    PIP_CONSTRAINT= .venv/bin/python -m pip install --upgrade pip
+    PIP_CONSTRAINT= .venv/bin/python -m pip install -r tools/cluster/requirements.txt
+    # The image has no libGL: keep the cv2 API from the headless build of the same version.
+    PIP_CONSTRAINT= .venv/bin/python -m pip uninstall -y opencv-python
+    PIP_CONSTRAINT= .venv/bin/python -m pip install opencv-python-headless==4.13.0.92
+    touch .venv/.complete
+  fi
+  .venv/bin/python -c "import cv2, cupy, torch, torch_geometric, torch_spline_conv, task_driven_sr.training.train; print('torch', torch.__version__, torch.cuda.get_device_name(0), 'cv2', cv2.__version__, 'cupy', cupy.__version__)"
+run: |
+  set -euo pipefail
+  ulimit -n 65536 || ulimit -n "$(ulimit -Hn)"
+  cd "/datasets/restore/$CODE"
+  export PATH=$PWD/.venv/bin:$PATH RESTORE_BUNDLE_DIR="/datasets/restore/$BUNDLE" \
+    RESTORE_WORK=/datasets/restore/runs RESTORE_RUN_ID="$RUN_ID"
+  # shellcheck disable=SC2086
+  bash tools/cluster/train.sh "$MODEL:$VARIANT" $OVERRIDES

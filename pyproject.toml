@@ -43,6 +43,7 @@ ensemble = [
 ]
 ocr-pilot = ["transformers==5.13.1", "onnx>=1.16,<2", "onnxruntime-gpu==1.25.1", "wandb>=0.25,<1"]
 test = ["pytest>=8"]
+ray = ["cryptography>=50", "wandb>=0.25,<1"]
 
 [project.scripts]
 tdsr-train = "task_driven_sr.training.train:main"

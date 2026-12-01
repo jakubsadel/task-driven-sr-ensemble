@@ -30,7 +30,7 @@ Set `RESTORE_DATA_ROOT` to the parent of the dataset directories (default `~/dat
 
 Hydra composes [model](../configs/restore/model), [variant](../configs/restore/variant), [stage](../configs/restore/stage) and [data](../configs/restore/data) groups. The model sets the microbatch and reference position. The variant selects the stage, data mixture and initialization. The stage supplies the datasets, objectives and validation policy. Shared budgets and paths live in [train.yaml](../configs/restore/train.yaml).
 
-For Stage 1, pass `paths.tracking.enabled=true` to log to the W&B project `task-driven-misr/xtreme-lpr`. The group `restore-rlprr` contains `rams-rlprr`, `sbfburst-rlprr` and `fastmagnat-rlprr`. Each run records its seed in the configuration.
+Pass `paths.tracking.enabled=true` to log to the W&B project `task-driven-misr/xtreme-lpr`. The Stage 1 group `restore-rlprr` contains `rams-rlprr`, `sbfburst-rlprr` and `fastmagnat-rlprr`. Stage 2 runs go to group `restore-stage2` as `<model>-<variant>`, for example `sbfburst-06_full`. Each run records its seed in the configuration. For the KP Labs Ray cluster and the RAu5 fleet, see [RESTORE on clusters](restore-cluster.md).
 
 ## Sampling and supervision
 
