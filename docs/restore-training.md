@@ -34,7 +34,7 @@ For Stage 1, pass `paths.tracking.enabled=true` to log to the W&B project `task-
 
 ## Sampling and supervision
 
-All runs use seed 42, frozen PWC, FP32, RGB 32 × 72 inputs and 64 × 144 targets. Each optimizer update uses 16 samples. The microbatches are 16 for RAMS, 4 for SBFBurst and 1 for FastMagNAt, with gradient accumulation of 1, 4 and 16 respectively. AdamW uses a fixed learning rate and weight decay of 0.0001 each.
+All runs use seed 42, frozen PWC, FP32, RGB 32 × 72 inputs and 64 × 144 targets. Each optimizer update uses 16 samples. The microbatches are 16 for RAMS, 4 for SBFBurst and 4 for FastMagNAt, with gradient accumulation of 1, 4 and 4 respectively. The FastMagNAt RLPRR pretraining ran with microbatch 1 and accumulation 16. The effective batch was the same, but on the RTX 4090 microbatch 4 processes 16 scenes in 1.24 s instead of 2.14 s. AdamW uses a fixed learning rate and weight decay of 0.0001 each.
 
 Stage 1 uses the supplied RLPRR seed-42 lists (166 train, 18 validation), 100 epochs and 11 updates per epoch. Stage 2 uses 50 epochs and 220 updates per epoch. The sampler draws exact per-source quotas and shuffles the scenes using the same seed across architectures. The full mixture draws 704 real A, 704 real B, 1,408 pooled LRLPR synth, 176 ELP and 528 UKR scenes per epoch. Controls 02 and 08 continue for 1,100 updates after epoch 50.
 
