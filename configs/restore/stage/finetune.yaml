@@ -24,12 +24,48 @@ parseq_ce:
     weights_path: ${paths.checkpoints}/parseq/parseq-bb5792a6.pt
     device: ${system.device}
   io: {inputs: {sr: sr, label: label}}
+# As in the xlpsr challenge, the pixel terms take the best whole-image shift of SR against HR
+# within +-border px (PROBA-V style). Registered real HR leaves 1-2.5 px of residual offset.
+image_l1_shift:
+  _target: srforge.metrics.wrappers.CorrectedLoss
+  params:
+    name: masked_l1
+    weight: 1.0
+    border: ${study.pixel_shift_border}
+    do_correction: false
+    base_metric:
+      _target: srforge.metrics.regression.L1
+      params: {name: masked_l1_base}
+  io: {inputs: {x: sr, y: hr, y_mask: hr_valid_mask}}
+sobel_shift:
+  _target: srforge.metrics.wrappers.CorrectedLoss
+  params:
+    name: sobel_mse
+    weight: 0.1
+    border: ${study.pixel_shift_border}
+    do_correction: false
+    base_metric:
+      _target: task_driven_sr.training.losses.MaskedSobelLoss
+      params: {name: sobel_mse_base, squared: true}
+      io: {inputs: {sr: x, hr: y, mask: y_mask}}
+  io: {inputs: {x: sr, y: hr, y_mask: hr_valid_mask}}
 image_loss:
   _target: srforge.metrics.LossCombiner
-  params: {losses: ["${ref:image_l1}", "${ref:sobel}", "${ref:consistency}", "${ref:char_l1}"]}
+  params: {losses: ["${ref:image_l1_shift}", "${ref:sobel_shift}", "${ref:consistency}", "${ref:char_l1}"]}
 ocr_loss:
   _target: srforge.metrics.LossCombiner
-  params: {losses: ["${ref:image_l1}", "${ref:sobel}", "${ref:consistency}", "${ref:char_l1}", "${ref:parseq_ce}"]}
+  params: {losses: ["${ref:image_l1_shift}", "${ref:sobel_shift}", "${ref:consistency}", "${ref:char_l1}", "${ref:parseq_ce}"]}
+# Scene-consistent degradation of real LR bursts from the xlpsr challenge; enable with
+# dataset.training.params.lr_degradation=${lr_degradation_profile}.
+lr_degradation_profile:
+  blur_sigma_range: [0.4, 1.0]
+  blur_sigma_jitter: 0.05
+  contrast_range: [0.7, 0.9]
+  contrast_jitter: 0.03
+  brightness_range: [0.7, 0.9]
+  brightness_jitter: 0.03
+  gamma_range: [1.0, 1.3]
+  gamma_jitter: 0.03
 loss:
   _target: srforge.metrics.LossScheduler
   params:

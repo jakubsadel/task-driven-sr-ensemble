@@ -31,7 +31,7 @@ CALIBRATION_SEED = 1719
 CALIBRATION_BATCHES = 32
 GRADIENT_TARGET = 0.1
 # Config nodes of the Stage 2 image objective, in the order of its LossCombiner.
-IMAGE_TERMS = {"masked_l1": "image_l1", "sobel_mse": "sobel", "sr_lr_consistency": "consistency",
+IMAGE_TERMS = {"masked_l1": "image_l1_shift", "sobel_mse": "sobel_shift", "sr_lr_consistency": "consistency",
                "char_l1": "char_l1"}
 
 

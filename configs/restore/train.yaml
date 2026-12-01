@@ -13,6 +13,8 @@ study:
   finetune_updates_per_epoch: 220
   lr_size: [32, 72]
   hr_size: [64, 144]
+  # Shift tolerance of the Stage 2 pixel losses in HR px (0 = plain masked losses).
+  pixel_shift_border: 3
   pretrain_dir: ${paths.output_root}/${architecture}/01_rlprr/seed-${study.seed}
 
 paths:

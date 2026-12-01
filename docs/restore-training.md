@@ -76,6 +76,25 @@ On 2026-12-01 the study decided to keep all weights unchanged.
 
 Run the measurement with `python -m task_driven_sr.training.ocr_calibration --weights <model>_last.pth --output calibration.json -- model=<model>`. [Calibration](../task_driven_sr/training/ocr_calibration.py)
 
+### Registered HR targets and shift-tolerant pixel losses (2026-12-01)
+
+In LRLPR, LR and HR are separate crops of the same plate. The loader letterboxes each crop onto its canvas, so on the 64 × 144 canvas the HR3 plate is about 9% larger than in the upscaled LR3 reference (Scenario A, both axes) and up to several pixels off. Plain pixel losses against such targets reward blur. The first Stage 2 runs became more washed out with every epoch. UFPR, used in the XLPSR challenge, has the same mismatch. The challenge recipe tolerated it with a shift-tolerant loss.
+
+- **Registration.** [lrlpr_registration](../task_driven_sr/training/lrlpr_registration.py) gives every real training and validation HR3 one transform onto the LR3 geometry, with horizontal and vertical scales and a shift (4 parameters). A global transform cannot reshape characters, unlike dense flow: the challenge's PWC teacher flow lowered PARSeq exact match from 15.5% to 5.7%. Scenario A starts from a least-squares fit to the annotated plate corners, which grayscale NCC refines at LR resolution within ±0.03 scale and ±1.5 px. Scenario B has no corners, so a coarse-to-fine NCC search is bounded to scales 0.72–1.05 / 0.78–1.10 and shifts of 20 × 12 px. Over all 20,000 scenes, median NCC rises from 0.63 to 0.89 (A) and from 0.66 to 0.91 (B). The A corner error falls from 5.4 to 2.5 px, with a 90th percentile of 12.0 → 3.4 px, and no scene gets worse. The loader warps each HR3 once from the original image and moves its valid mask with it. The transforms are in `registration/v1/hr3_to_lr3.csv` (`paths.lrlpr_registration`).
+- **Pixel losses.** Stage 2 wraps masked L1 and Sobel MSE in `CorrectedLoss(border=3, do_correction=false)`. Each image takes its best whole-image shift within ±3 px, which absorbs the 1–2.5 px left after registration. `study.pixel_shift_border=0` restores plain losses. SR-to-LR consistency, character L1 and PARSeq stay unchanged. Stage 1 keeps plain losses because RLPRR pairs are aligned.
+
+A RAMS test compared the two together with two options of the challenge recipe: variant 06, 30 epochs of 320 updates, seed 42, validation on registered HR3. The options are a legible HR (`hr_choice=legible`: FastPlate picks another HR frame when it misreads HR3; this changes 12% of A and 4% of B tracks) and the challenge's scene-consistent LR degradation (`lr_degradation=${lr_degradation_profile}`: blur, contrast, brightness and gamma on real LR). The table reports epoch 30, with the mean over epochs 26–30 in brackets. The XLPSR development set (39 sequences) uses the submission input path and averages windows s0 and s1.
+
+| Run | Exact A / B [%] | CER | LPIPS | Challenge score (LRLPR) | Challenge score (XLPSR dev) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Plain losses, no registration | 12.8 / 8.5 | 0.439 | 0.389 | 0.334 (0.324) | (0.458) |
+| **Registration + border 3** | **29.2 / 26.5** | **0.261** | **0.129** | **0.607 (0.592)** | **(0.528)** |
+| + legible HR | 31.6 / 26.3 | 0.258 | 0.130 | 0.609 (0.591) | (0.528) |
+| + LR degradation | 14.6 / 21.4 | 0.349 | 0.158 | 0.474 (0.454) | (0.506) |
+| + legible HR + LR degradation | 16.5 / 21.9 | 0.329 | 0.154 | 0.502 (0.471) | (0.509) |
+
+The study adopts registration with border 3, keeps HR3 and leaves the LR degradation off. The legible HR did not change the epoch 26–30 means, and its FastPlate-based selection would tie the training targets to the evaluation reader. Both options remain available and disabled by default.
+
 ## Results and resumption
 
 Each run saves its resolved config, metrics, trainer checkpoints and raw SR weights under `<output_root>/<model>/<variant>/seed-42/`. Variants 03–07 load `<model>_last.pth` from epoch 100 of variant 01 of the same architecture. For stage-2 ablations use `<model>_last.pth` from epoch 50. Controls keep that file and write the epoch-55 weights to `<model>_extended_last.pth`.
@@ -86,7 +105,7 @@ When `D:\RESTORE\checkpoints` exists on the training machine, completed W&B runs
 
 Stage 1 selects `best` by RLPRR image loss. Every Stage 2 variant evaluates the same 1,000 real A and 1,000 real B tracks each epoch. Frozen FastPlate CCT-S v2 reads each SR once. The validation record contains `plate_exact_match_A`, `plate_exact_match_B`, `cer_A` and `cer_B`. The `plate_exact_match` used for `best` is the arithmetic mean of the two scenario exact matches. Ties go to lower pooled corpus `cer` (total edits divided by total GT characters), then the earlier epoch. The official test B is held for final evaluation.
 
-Validation also records per-scene RGB PSNR (dB), SSIM and LPIPS-Alex, averaged over scenes as `psnr`, `ssim` and `lpips`. Stage 2 adds separate means with suffixes `_A` and `_B`. These reporting metrics carry zero loss weight. The reference is the ×2 pseudo-GT in Stage 1 and HR3 in Stage 2. The official LRLPR test B only supplies LR images and text GT, so these image scores are available on validation.
+Validation also records per-scene RGB PSNR (dB), SSIM and LPIPS-Alex, averaged over scenes as `psnr`, `ssim` and `lpips`. Stage 2 adds separate means with suffixes `_A` and `_B`. These reporting metrics carry zero loss weight. The reference is the ×2 pseudo-GT in Stage 1 and the registered HR3 in Stage 2, compared pixel to pixel without shift tolerance. The official LRLPR test B only supplies LR images and text GT, so these image scores are available on validation.
 
 Both images are clipped to [0, 1] on the common 144 × 64 canvas, using the loader geometry without additional registration. PSNR uses the valid RGB MSE with a floor of 10⁻¹² (120 dB for identical images). SSIM uses an 11 × 11 Gaussian window and the eroded valid mask. LPIPS averages the spatial AlexNet v0.1 distance over valid positions. Invalid input pixels in both images are filled with the same neutral gray to prevent differences in padding from entering the feature extractor. The LPIPS package supplies the calibrated linear weights and loads the ImageNet AlexNet backbone from the torchvision cache or downloads it on first use.
 
