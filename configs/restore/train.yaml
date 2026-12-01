@@ -3,6 +3,7 @@ defaults:
   - _self_
   - model: rams
   - variant: 01_rlprr
+  - schedule: constant  # or cosine (configs/restore/schedule)
 
 study:
   seed: 42
@@ -59,7 +60,7 @@ model:
 optimizer:
   _target: torch.optim.AdamW
   params: {params: "${ref:model}.trainable_params()", lr: 0.0001, weight_decay: 0.0001}
-# A fixed LR also gives equal learning rates at matching update counts across ablations.
+# The LR schedule comes from the schedule group: constant by default, cosine as an option.
 tracker: {_target: srforge.tracking.NullTracker}
 training_runner:
   _target: srforge.training.runners.TrainingEpochRunner

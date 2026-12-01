@@ -1,0 +1,3 @@
+# @package _global_
+# Constant AdamW learning rate (no scheduler): equal learning rates at matching update counts
+# across ablations, and a run can be extended by resuming it.
