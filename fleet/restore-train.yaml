@@ -8,7 +8,7 @@
 #   export WANDB_API_KEY=...   # e.g. from ~/.netrc
 #   sky jobs launch -n sbfburst-06_full fleet/restore-train.yaml --secret WANDB_API_KEY \
 #     --env CODE=restore-code-<sha> --env MODEL=sbfburst --env VARIANT=06_full \
-#     --env RUN_ID=$(python -c "import wandb; print(wandb.util.generate_id())")
+#     --env RUN_ID=$(python -c "from wandb.sdk.lib.runid import generate_id; print(generate_id())")
 #
 # The 5090 node (wielka-karta) is a WSL host; its default open-file limit (1024) is too low for
 # the data loaders, hence the ulimit below.
@@ -23,7 +23,7 @@ volumes:
   /data/xlpsr: restorenas-superresolution/xlpsr
 envs:
   CODE: ""
-  BUNDLE: restore-bundle-20261201
+  BUNDLE: restore-bundle-20261201-reg
   MODEL: ""
   VARIANT: ""
   RUN_ID: ""

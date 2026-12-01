@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Pack everything a cluster job reads besides the code: the Stage 1/2 datasets, the frozen
-# checkpoints, the AlexNet weights of LPIPS and the final RLPRR weights of each architecture.
+# Pack everything a cluster job reads besides the code: the Stage 1/2 datasets, the registration
+# of the real LRLPR HR3 targets, the frozen checkpoints, the AlexNet weights of LPIPS and the
+# final RLPRR weights of each architecture.
 # Copy the tar and its .sha256 to the NAS directories read by tools/ray/job.sh (RESTORE_NAS)
 # and fleet/restore-train.yaml (restorenas-superresolution/xlpsr).
 #
@@ -22,6 +23,7 @@ link() {  # link <source> <path inside the bundle>
 link "$data/RLPR-v2" datasets/RLPR-v2
 link "$data/LRLPR-26" datasets/LRLPR-26
 link "$data/RESTORE_LRLPR26/splits/v1" datasets/RESTORE_LRLPR26/splits/v1
+link "$data/RESTORE_LRLPR26/registration/v1" datasets/RESTORE_LRLPR26/registration/v1
 link "$data/RESTORE_LRLPR26/synth/v5" datasets/RESTORE_LRLPR26/synth/v5
 link "$data/RESTORE_LRLPR26/synth/ukr-v5" datasets/RESTORE_LRLPR26/synth/ukr-v5
 link "$data/elp_europe_stage4_xlpsr_like_gated_rams9" datasets/elp_europe_stage4_xlpsr_like_gated_rams9

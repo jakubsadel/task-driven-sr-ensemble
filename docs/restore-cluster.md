@@ -17,18 +17,19 @@ The KP Labs Ray cluster and the RAu5 fleet (SkyPilot) use the same Hydra recipes
 ### Data bundle
 
 ```bash
-bash tools/cluster/build_bundle.sh restore-bundle-20261201 /mnt/d/RESTORE/cluster
+bash tools/cluster/build_bundle.sh restore-bundle-20261201-reg /mnt/d/RESTORE/cluster
 ```
 
 The bundle is about 2.5 GB. It contains:
 
 - RLPR-v2, LRLPR-26 and the v1 split;
+- the v1 registration of the real LRLPR HR3 targets to LR3, which Stage 2 requires;
 - LRLPR synth v5, UKR synth v5 and ELP;
 - the PWC, PARSeq and FastPlate CCT-S v2 checkpoints;
 - the AlexNet backbone of LPIPS;
 - `rlprr/<model>_last.pth` from the three RLPRR pretraining runs.
 
-Copy the `.tar` and its `.sha256` to each cluster's NAS directory. The job checks the tar and every extracted file against SHA-256. A new bundle needs a new name, passed through `RESTORE_BUNDLE` on Ray or `BUNDLE` on the fleet.
+Copy the `.tar` and its `.sha256` to each cluster's NAS directory. The job checks the tar and every extracted file against SHA-256. A new bundle needs a new name, passed through `RESTORE_BUNDLE` on Ray or `BUNDLE` on the fleet. The default is `restore-bundle-20261201-reg`. The older `restore-bundle-20261201` lacks the registration, so Stage 2 cannot run from it.
 
 ### Runs and epochs in W&B
 
@@ -42,7 +43,7 @@ After every epoch, [tools/cluster/train.sh](../tools/cluster/train.sh) uploads o
 
 The aliases `epoch-NNN`, `latest` and `best` mark versions. When an upload fails, training continues and the epoch is uploaded again at the end of the run. If an epoch is still missing then, the job ends with an error. At the end of a run, W&B also receives the usual `best` and `last` run files.
 
-`RESTORE_RUN_ID` fixes the W&B run ID. If that run already has epoch uploads, the launcher downloads the `latest` and `best` versions and recreates `checkpoint_last.pth`, `checkpoint_best.pth` and the matching SR weights. Training then continues from the latest epoch in the same W&B run. To get a new ID, run `python -c "import wandb; print(wandb.util.generate_id())"`.
+`RESTORE_RUN_ID` fixes the W&B run ID. If that run already has epoch uploads, the launcher downloads the `latest` and `best` versions and recreates `checkpoint_last.pth`, `checkpoint_best.pth` and the matching SR weights. Training then continues from the latest epoch in the same W&B run. To get a new ID, run `python -c "from wandb.sdk.lib.runid import generate_id; print(generate_id())"`.
 
 ### Archiving and cleaning W&B
 
@@ -110,7 +111,7 @@ Each run is a managed job, so SkyPilot restarts it after a node failure. The fix
    export WANDB_API_KEY=...
    sky jobs launch -n sbfburst-06_full fleet/restore-train.yaml --secret WANDB_API_KEY \
      --env CODE=restore-code-<sha> --env MODEL=sbfburst --env VARIANT=06_full \
-     --env RUN_ID=$(python -c "import wandb; print(wandb.util.generate_id())")
+     --env RUN_ID=$(python -c "from wandb.sdk.lib.runid import generate_id; print(generate_id())")
    ```
 
    The job requests an RTX 5090. To use a different GPU, pass `--gpus`. Setup builds a venv with the cluster packages on the NGC 25.06 image. It uses the PyPI CUDA 12.8 wheels, because the PyG and CuPy wheels are built against them, and replaces OpenCV with the headless build because the image has no libGL. Follow jobs with `sky jobs queue` and `sky jobs logs <id>`, and use W&B for metrics.

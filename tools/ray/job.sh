@@ -18,7 +18,7 @@
 # continue a lost run, prefix the command with env RESTORE_RUN_ID=<W&B run id> and pass its
 # single <model>:<variant>.
 set -euo pipefail
-BUNDLE=${RESTORE_BUNDLE:-restore-bundle-20261201}
+BUNDLE=${RESTORE_BUNDLE:-restore-bundle-20261201-reg}
 NAS=${RESTORE_NAS:-/media/ml_projects/Deforestration/xlpsr}
 WS=/tmp/jsadel-restore
 KEY=$WS/wandb-key.pem
