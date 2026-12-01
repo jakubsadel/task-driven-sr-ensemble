@@ -101,6 +101,9 @@ def load_config(config_path: str, paths_path: str | None = None, overrides: Sequ
                 "group": tracking_cfg.get("group"),
                 "mode": tracking_cfg.get("mode", "online"),
                 "dir": cfg.output_dir,
+                # A Ray resume continues the W&B run whose epoch artifacts it downloaded.
+                "run_id": tracking_cfg.get("run_id"),
+                "resume": tracking_cfg.get("resume", "allow"),
             },
         })
     if composed and "study" in cfg:

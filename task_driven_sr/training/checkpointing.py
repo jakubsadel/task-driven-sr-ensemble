@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 from pathlib import Path
 
 import torch
@@ -11,6 +12,9 @@ from srforge.utils.checkpoint import _restore_rng_states, load_checkpoint, save_
 from task_driven_sr.training.archive import offload_epoch
 from task_driven_sr.training.study_ocr import scenario_plate_metrics
 from task_driven_sr.training.study_metrics import image_quality_metrics
+from task_driven_sr.training.wandb_epochs import upload_epoch
+
+logger = logging.getLogger(__name__)
 
 
 class LocalCheckpointHook(Hook):
@@ -18,7 +22,7 @@ class LocalCheckpointHook(Hook):
 
     def __init__(self, output_dir: str, architecture: str, tracker=None,
                  plate_selection: bool = False, primary_epochs: int | None = None,
-                 archive_epochs: bool = False) -> None:
+                 archive_epochs: bool = False, upload_epochs: bool = False) -> None:
         super().__init__()
         self.output_dir = Path(output_dir).expanduser()
         self.architecture = str(architecture).lower()
@@ -28,6 +32,11 @@ class LocalCheckpointHook(Hook):
         self.primary_epochs = primary_epochs
         self.best_ocr = None
         self.archive_epochs = archive_epochs
+        if upload_epochs and not archive_epochs:
+            raise ValueError("upload_epochs requires archive_epochs")
+        # Cluster jobs (Ray, fleet) lose their disk with the job, so each epoch also goes to W&B.
+        self.upload_epochs = upload_epochs
+        self.failed_uploads: list[tuple[int, bool]] = []
         self.epoch_storage: Path | None = None
         self.frozen_names: set[str] = set()
         self.last_suffix = None
@@ -98,8 +107,23 @@ class LocalCheckpointHook(Hook):
                 del state[name]
             path = self.output_dir / "epochs" / f"{ctx.epoch + 1:03d}.pth"
             _save_weights(state, path)
+            if self.upload_epochs:
+                self._upload(ctx.epoch + 1, "best" in suffixes,
+                             self.output_dir / f"checkpoint_{self.last_suffix}.pth")
             if self.epoch_storage is not None:
                 offload_epoch(path, self.epoch_storage)
+
+    def _upload(self, epoch: int, best: bool, checkpoint: Path | None) -> None:
+        run = getattr(getattr(self.tracker, "_wandb", None), "run", None)
+        if run is None or run.settings.mode != "online":
+            raise RuntimeError("upload_epochs needs an online W&B run")
+        folder = self.output_dir / "epochs"
+        try:
+            upload_epoch(run, epoch, folder / f"{epoch:03d}.pth", checkpoint, folder / "frozen.pth", best=best)
+        except Exception as error:
+            # The local snapshot stays; publish_final retries before the run ends.
+            logger.warning("W&B upload of epoch %d failed: %r", epoch, error)
+            self.failed_uploads.append((epoch, best))
 
     @staticmethod
     def _plain_metrics(metrics: dict) -> dict:
@@ -140,6 +164,11 @@ class LocalCheckpointHook(Hook):
     def publish_final(self) -> None:
         if self.tracker is None or self.last_suffix is None:
             return
+        failed, self.failed_uploads = self.failed_uploads, []
+        for epoch, _ in failed:
+            # The resume state of a past epoch is gone; its weights remain complete. A late
+            # retry must not move the best alias away from a newer best epoch.
+            self._upload(epoch, False, None)
         for suffix in ("best", self.last_suffix):
             checkpoint = self.output_dir / f"checkpoint_{suffix}.pth"
             weights = self.output_dir / f"{self.architecture}_{suffix}.pth"
@@ -148,6 +177,8 @@ class LocalCheckpointHook(Hook):
                 continue
             for path in (checkpoint, weights):
                 self.tracker.save_file(str(path), base_path=str(self.output_dir))
+        if self.failed_uploads:
+            raise RuntimeError(f"Epochs missing from W&B: {[epoch for epoch, _ in self.failed_uploads]}")
 
 
 def _save_weights(state, path: Path) -> None:
