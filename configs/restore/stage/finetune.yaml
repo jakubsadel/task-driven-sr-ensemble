@@ -80,6 +80,7 @@ plate_ocr:
     name: plate_ocr
     weight: 0.0
     model_dir: ${paths.checkpoints}/fastplate/cct-s-v2-global-model
+    min_confidence: 0.25  # abstention threshold of the XLPSR challenge score, as in the submission
   io: {inputs: {sr: sr, label: label, scenario: scenario}}
 checkpoint_hook:
   params: {plate_selection: true}

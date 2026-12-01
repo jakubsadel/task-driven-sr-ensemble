@@ -105,7 +105,9 @@ def test_stage_two_ocr_groups_mixed_batches_before_macro_exact_and_corpus_cer(mo
     result = study_ocr.scenario_plate_metrics(scores["plate_ocr"].as_raw())
     assert result == pytest.approx({
         "plate_exact_match_A": 0, "plate_exact_match_B": 1, "plate_exact_match": 0.5,
-        "cer_A": 2 / 3, "cer_B": 0, "cer": 0.5})
+        "cer_A": 2 / 3, "cer_B": 0, "cer": 0.5,
+        # Challenge score: "A" for "AB" earns 2 of 4 (the missing B abstains), "A" for "B" loses 1 of 2.
+        "challenge_score_A": 1 / 6, "challenge_score_B": 1, "challenge_score": 3 / 8})
 
 
 def test_image_quality_ignores_padding_and_weights_each_scene_once(monkeypatch):
