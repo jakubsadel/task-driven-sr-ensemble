@@ -1,0 +1,15 @@
+# @package _global_
+# LR cooldown for a run that continues a constant-LR run from one of its epochs (its checkpoint holds
+# no scheduler state, so this schedule starts fresh there): linear decay from the initial LR to 1e-6
+# over the remaining epochs. Set lr_scheduler.params.total_iters to the remaining epochs minus one,
+# e.g. 49 when continuing from epoch 50 of 100. SR-Forge steps it once per epoch, after validation.
+lr_scheduler:
+  _target: torch.optim.lr_scheduler.LinearLR
+  params:
+    optimizer: ${ref:optimizer}
+    start_factor: 1.0
+    end_factor: 0.01
+    total_iters: ???
+trainer:
+  params:
+    lr_scheduler: ${ref:lr_scheduler}

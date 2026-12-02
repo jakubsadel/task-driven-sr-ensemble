@@ -9,6 +9,9 @@
 # RESTORE_RUN_ID fixes the W&B run ID. If that run already has epoch uploads, training
 # continues from the latest one. Resubmitting the same command or restarting a managed
 # fleet job therefore resumes the run.
+# RESTORE_INIT_FROM=<W&B run id>:<epoch> starts a run without uploads from that epoch of another
+# run (weights, optimizer and RNG state), e.g. an LR cooldown (schedule=cooldown) branched from a
+# constant-LR run. It needs RESTORE_RUN_ID, so that a restarted job continues its own uploads.
 set -euo pipefail
 spec=${1:?usage: $0 <model>:<variant> [overrides...]}
 shift
@@ -36,9 +39,16 @@ if [ -n "${RESTORE_RUN_ID:-}" ]; then
     tracking=("paths.tracking.run_id=$RESTORE_RUN_ID")
     python -m task_driven_sr.training.wandb_epochs restore --allow-missing --architecture "$model" \
         --run "task-driven-misr/xtreme-lpr/$RESTORE_RUN_ID" --output "$output"
+    if [ ! -f "$output/checkpoint_last.pth" ] && [ -n "${RESTORE_INIT_FROM:-}" ]; then
+        python -m task_driven_sr.training.wandb_epochs restore --architecture "$model" \
+            --run "task-driven-misr/xtreme-lpr/${RESTORE_INIT_FROM%%:*}" --epoch "${RESTORE_INIT_FROM#*:}" \
+            --output "$output"
+    fi
     if [ -f "$output/checkpoint_last.pth" ]; then
         resume=(--resume "$output/checkpoint_last.pth")
     fi
+elif [ -n "${RESTORE_INIT_FROM:-}" ]; then
+    echo "RESTORE_INIT_FROM needs RESTORE_RUN_ID" >&2; exit 2
 fi
 echo "RESTORE_RUN_START $model $variant ${RESTORE_RUN_ID:-new} $(date -Iseconds)"
 python -u -m task_driven_sr.training.train --config configs/restore/train.yaml \

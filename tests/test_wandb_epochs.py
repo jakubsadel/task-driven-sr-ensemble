@@ -123,6 +123,14 @@ def test_epoch_uploads_restore_a_lost_run_and_archive_before_pruning(tmp_path, f
     assert torch.equal(torch.load(resumed / "rams_last.pth")["head"], torch.full((2,), 2.0))
     assert torch.equal(torch.load(resumed / "rams_best.pth")["head"], torch.full((2,), 1.0))
     assert torch.load(resumed / "checkpoint_best.pth", weights_only=False)["epoch"] == 0
+    # A chosen epoch starts a new run: its weights and resume state become the last ones.
+    branch = tmp_path / "branch"
+    assert wandb_epochs.restore("task-driven-misr/xtreme-lpr/abc123", branch, "rams", epoch=1) == {"last": 1}
+    assert torch.equal(torch.load(branch / "rams_last.pth")["head"], torch.full((2,), 1.0))
+    assert torch.load(branch / "checkpoint_last.pth", weights_only=False)["epoch"] == 0
+    assert not (branch / "checkpoint_best.pth").exists()
+    with pytest.raises(FileNotFoundError):
+        wandb_epochs.restore("task-driven-misr/xtreme-lpr/abc123", branch, "rams", epoch=3)
 
     published = tmp_path / "published"
     published.mkdir()
@@ -151,3 +159,16 @@ def test_archive_refuses_a_run_with_missing_epochs(tmp_path, fake_wandb):
     wandb_epochs.upload_epoch(run, 1, pod / "epochs" / "001.pth", None, pod / "epochs" / "frozen.pth", best=True)
     with pytest.raises(RuntimeError, match=r"lacks epoch uploads \[2\]"):
         wandb_epochs.archive(run, tmp_path / "D")
+
+
+def test_archive_takes_a_branched_run_from_its_first_upload(tmp_path, fake_wandb):
+    # A run started from epoch 1 of another run (train.sh RESTORE_INIT_FROM) uploads only epoch 2.
+    pod = tmp_path / "pod"
+    run = FakeRun("branch", folder=pod)
+    _epoch(pod, 2, 2)
+    wandb_epochs.upload_epoch(run, 2, pod / "epochs" / "002.pth", pod / "checkpoint_last.pth",
+                              pod / "epochs" / "frozen.pth", best=True)
+    with pytest.raises(RuntimeError, match=r"lacks epoch uploads \[1\]"):
+        wandb_epochs.archive(run, tmp_path / "D")
+    archive = wandb_epochs.archive(run, tmp_path / "D", first_epoch=2)
+    assert sorted(p.name for p in (archive / "epochs").iterdir()) == ["002.pth", "frozen.pth"]

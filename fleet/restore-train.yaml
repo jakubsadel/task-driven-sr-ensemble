@@ -27,6 +27,7 @@ envs:
   MODEL: ""
   VARIANT: ""
   RUN_ID: ""
+  RESTORE_INIT_FROM: ""  # <W&B run id>:<epoch> to branch from (tools/cluster/train.sh)
   OVERRIDES: ""  # extra Hydra/OmegaConf key=value pairs, space separated
   OMP_NUM_THREADS: "4"
   OPENBLAS_NUM_THREADS: "1"

@@ -57,7 +57,7 @@ python -m task_driven_sr.training.wandb_epochs prune --group restore-stage2
 python -m task_driven_sr.training.wandb_epochs prune --group restore-stage2 --apply
 ```
 
-`archive` skips runs that are still running. It fails when an epoch is missing or when the published final weights differ from the last epoch. Runs land in `/mnt/d/RESTORE/checkpoints/<group>/<run id>__<name>-seed42/`, the same layout as local runs. Each folder contains `epochs/NNN.pth`, `epochs/frozen.pth`, the best and last weights and checkpoints, `config_resolved.yaml`, `wandb-run.json` and `wandb-history.jsonl`. To restrict either command to particular runs, add `--run <id>`, repeated as needed.
+`archive` skips runs that are still running. It fails when an epoch is missing or when the published final weights differ from the last epoch. A run branched from another run's epoch (below) uploads only the epochs after it: pass `--first-epoch <that epoch + 1>`. Runs land in `/mnt/d/RESTORE/checkpoints/<group>/<run id>__<name>-seed42/`, the same layout as local runs. Each folder contains `epochs/NNN.pth`, `epochs/frozen.pth`, the best and last weights and checkpoints, `config_resolved.yaml`, `wandb-run.json` and `wandb-history.jsonl`. To restrict either command to particular runs, add `--run <id>`, repeated as needed.
 
 `prune` checks the archive again before touching W&B. It refuses to delete when any version differs from the archived file. The `best` and `last` run files stay in W&B.
 
@@ -93,6 +93,14 @@ To continue a lost run, submit it again on its own with the ID of its W&B run:
 ```bash
 rayrun --node-group kp-desktops13 --num-gpus 1 -- \
     env RESTORE_RUN_ID=<run id> bash tools/ray/job.sh train "<sealed key>" sbfburst:06_full
+```
+
+To branch a new run from an epoch of a finished run, for example an LR cooldown from a constant-LR run, give the new run its own ID and name the source with `RESTORE_INIT_FROM=<W&B run id>:<epoch>`. `tools/cluster/train.sh` then starts from that epoch's uploaded weights, optimizer and RNG state (`wandb_epochs restore --epoch`). A restarted job continues the new run's own uploads instead. With `schedule=cooldown` the LR decays linearly from its initial value to 1e-6 over the remaining epochs; set `lr_scheduler.params.total_iters` to their number minus one:
+
+```bash
+rayrun --node-group kp-desktops13 --num-gpus 1 -- \
+    env RESTORE_RUN_ID=<new run id> RESTORE_INIT_FROM=<source run id>:50 bash tools/ray/job.sh train "<sealed key>" \
+    rams:06_full -- schedule=cooldown lr_scheduler.params.total_iters=49 paths.tracking.name=<name>
 ```
 
 ## RAu5 fleet (SkyPilot)

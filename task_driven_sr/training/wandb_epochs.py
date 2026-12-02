@@ -81,10 +81,13 @@ def _merged_weights(directory: Path, epoch: int) -> dict:
     return state
 
 
-def restore(run_path: str, output_dir: Path, architecture: str, allow_missing: bool = False) -> dict:
+def restore(run_path: str, output_dir: Path, architecture: str, allow_missing: bool = False,
+            epoch: int | None = None) -> dict:
     """Write ``checkpoint_{last,best}.pth`` and the matching SR weights of a run's latest upload.
 
     With ``allow_missing`` a run without uploads (a new run with a fixed ID) restores nothing.
+    With ``epoch``, write only ``checkpoint_last.pth`` and its weights, from that epoch's upload:
+    the start of a new run that continues another one, e.g. an LR cooldown from a constant-LR run.
     """
     import wandb
 
@@ -92,10 +95,13 @@ def restore(run_path: str, output_dir: Path, architecture: str, allow_missing: b
     output_dir.mkdir(parents=True, exist_ok=True)
     api = wandb.Api(timeout=120)
     restored = {}
-    for alias, suffix in (("latest", "last"), ("best", "best")):
+    aliases = (("latest", "last"), ("best", "best")) if epoch is None else ((f"epoch-{epoch:03d}", "last"),)
+    for alias, suffix in aliases:
         name = f"{entity}/{project}/{artifact_name(run_id)}:{alias}"
         # Ask explicitly: a network error must not look like a new run and restart training.
         if not api.artifact_exists(name, type=ARTIFACT_TYPE):
+            if epoch is not None:
+                raise FileNotFoundError(f"{name} does not exist")
             if alias == "latest" and not allow_missing:
                 raise FileNotFoundError(f"{name} does not exist")
             if alias == "latest":
@@ -104,15 +110,17 @@ def restore(run_path: str, output_dir: Path, architecture: str, allow_missing: b
         artifact = api.artifact(name, type=ARTIFACT_TYPE)
         with TemporaryDirectory(dir=output_dir) as temp:
             metadata = _download(artifact, Path(temp))
-            epoch = metadata["epoch"]
+            uploaded = metadata["epoch"]
+            if epoch is not None and uploaded != epoch:
+                raise ValueError(f"{artifact.qualified_name} holds epoch {uploaded}, not {epoch}")
             if "checkpoint.pth" not in metadata["files"]:
                 raise ValueError(f"{artifact.qualified_name} has no resume state")
             state = torch.load(Path(temp) / "checkpoint.pth", map_location="cpu", weights_only=False)
-            if int(state["epoch"]) != epoch - 1:
-                raise ValueError(f"{artifact.qualified_name} pairs epoch {epoch} with state of {state['epoch'] + 1}")
-            torch.save(_merged_weights(Path(temp), epoch), output_dir / f"{architecture}_{suffix}.pth")
+            if int(state["epoch"]) != uploaded - 1:
+                raise ValueError(f"{artifact.qualified_name} pairs epoch {uploaded} with state of {state['epoch'] + 1}")
+            torch.save(_merged_weights(Path(temp), uploaded), output_dir / f"{architecture}_{suffix}.pth")
             shutil.copyfile(Path(temp) / "checkpoint.pth", output_dir / f"checkpoint_{suffix}.pth")
-        restored[suffix] = epoch
+        restored[suffix] = uploaded
     return restored
 
 
@@ -144,8 +152,12 @@ def destination(run, archive_root: Path) -> Path:
     return archive_root / (run.group or "ungrouped") / f"{run.id}__{name}"
 
 
-def archive(run, archive_root: Path) -> Path:
-    """Download every epoch and the final run files of one finished run, verified, into the archive."""
+def archive(run, archive_root: Path, first_epoch: int = 1) -> Path:
+    """Download every epoch and the final run files of one finished run, verified, into the archive.
+
+    ``first_epoch`` > 1 archives a run branched from another run's epoch (``train.sh`` with
+    ``RESTORE_INIT_FROM``), which uploads only the epochs after it.
+    """
     if run.state != "finished":
         raise RuntimeError(f"{run.id} is {run.state}; archive finished runs only")
     api_versions = _versions(_api(), run.id)
@@ -154,8 +166,8 @@ def archive(run, archive_root: Path) -> Path:
     architecture = config["architecture"]
     expected = int(config["training"]["epochs"])
     epochs = [version.metadata["epoch"] for version in api_versions]
-    if epochs != list(range(1, expected + 1)):
-        missing = sorted(set(range(1, expected + 1)) - set(epochs))
+    if epochs != list(range(first_epoch, expected + 1)):
+        missing = sorted(set(range(first_epoch, expected + 1)) - set(epochs))
         raise RuntimeError(f"{run.id} lacks epoch uploads {missing}")
     if (dest / "sha256.json").is_file():
         verify_archive(dest)
@@ -254,23 +266,28 @@ def main(argv=None) -> int:
     restore_parser.add_argument("--output", type=Path, required=True)
     restore_parser.add_argument("--architecture", required=True)
     restore_parser.add_argument("--allow-missing", action="store_true", help="a run without uploads is new")
+    restore_parser.add_argument("--epoch", type=int, help="restore this epoch as the last one, not the latest upload")
     for name in ("archive", "prune"):
         command = sub.add_parser(name)
         command.add_argument("--group", default="restore-stage2")
         command.add_argument("--run", action="append", default=[], help="run id; repeat, or omit for the group")
         command.add_argument("--archive-root", type=Path, default=DEFAULT_ARCHIVE)
+        if name == "archive":
+            command.add_argument("--first-epoch", type=int, default=1,
+                                 help="first uploaded epoch of a run branched from another run (RESTORE_INIT_FROM)")
         if name == "prune":
             command.add_argument("--apply", action="store_true", help="delete; without it only report")
     args = parser.parse_args(argv)
     if args.command == "restore":
-        print(json.dumps(restore(args.run, args.output, args.architecture, args.allow_missing)))
+        print(json.dumps(restore(args.run, args.output, args.architecture, args.allow_missing, args.epoch)))
         return 0
     for run in _runs(_api(), args.group, args.run):
         if run.state != "finished":
             print(json.dumps({"run": run.id, "name": run.name, "skipped": run.state}))
             continue
         if args.command == "archive":
-            print(json.dumps({"run": run.id, "name": run.name, "archive": str(archive(run, args.archive_root))}))
+            print(json.dumps({"run": run.id, "name": run.name,
+                              "archive": str(archive(run, args.archive_root, args.first_epoch))}))
         else:
             count = prune(run, args.archive_root, args.apply)
             print(json.dumps({"run": run.id, "name": run.name, "versions": count,
