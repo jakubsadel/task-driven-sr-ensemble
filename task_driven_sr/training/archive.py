@@ -105,7 +105,7 @@ def archive_run(run_dir: Path, archive_root: Path) -> Path:
              run_dir / f"{model}_last.pth", run_dir / "checkpoint_last.pth"]
     if identity.is_file():
         files.append(identity)
-    for suffix in ("best", "extended_last"):
+    for suffix in ("best", "stable"):
         pair = [run_dir / f"{model}_{suffix}.pth", run_dir / f"checkpoint_{suffix}.pth"]
         if any(p.exists() for p in pair):
             files.extend(pair)

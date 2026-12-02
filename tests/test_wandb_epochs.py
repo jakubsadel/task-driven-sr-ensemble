@@ -136,9 +136,12 @@ def test_epoch_uploads_restore_a_lost_run_and_archive_before_pruning(tmp_path, f
     published.mkdir()
     for name in ("rams_last.pth", "checkpoint_last.pth"):
         shutil.copyfile(pod / name, published / name)
+    for name in ("rams_stable.pth", "checkpoint_stable.pth"):  # the state after the stable phase
+        shutil.copyfile(pod / name.replace("stable", "last"), published / name)
     run.folder = published
     archive = wandb_epochs.archive(run, tmp_path / "D")
     assert archive == tmp_path / "D" / "restore-stage2" / "abc123__rams-06_full-seed42"
+    assert (archive / "rams_stable.pth").is_file() and (archive / "checkpoint_stable.pth").is_file()
     assert sorted(p.name for p in (archive / "epochs").iterdir()) == ["001.pth", "002.pth", "frozen.pth"]
     assert wandb_epochs.prune(run, tmp_path / "D", apply=False) == 2
     assert len(FakeArtifact.store["restore-epochs-abc123"]) == 2
@@ -172,3 +175,19 @@ def test_archive_takes_a_branched_run_from_its_first_upload(tmp_path, fake_wandb
         wandb_epochs.archive(run, tmp_path / "D")
     archive = wandb_epochs.archive(run, tmp_path / "D", first_epoch=2)
     assert sorted(p.name for p in (archive / "epochs").iterdir()) == ["002.pth", "frozen.pth"]
+
+
+def test_archive_refuses_published_weights_that_differ_from_the_last_epoch(tmp_path, fake_wandb):
+    pod = tmp_path / "pod"
+    run = FakeRun("drift", folder=pod)
+    for epoch in (1, 2):
+        _epoch(pod, epoch, epoch)
+        wandb_epochs.upload_epoch(run, epoch, pod / "epochs" / f"{epoch:03d}.pth", pod / "checkpoint_last.pth",
+                                  pod / "epochs" / "frozen.pth", best=epoch == 1)
+    published = tmp_path / "published"
+    published.mkdir()
+    shutil.copyfile(pod / "checkpoint_last.pth", published / "checkpoint_last.pth")
+    torch.save({"head": torch.zeros(2), "pwc": torch.ones(3)}, published / "rams_last.pth")
+    run.folder = published
+    with pytest.raises(ValueError, match="published rams_last.pth differs from epoch 2"):
+        wandb_epochs.archive(run, tmp_path / "D")

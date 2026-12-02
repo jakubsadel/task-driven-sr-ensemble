@@ -1,7 +1,7 @@
 """Print the RESTORE Stage 2 ablation table from the W&B runs of group restore-stage2.
 
 Each cell shows the mean of the A and B exact match and, below it, A / B. It uses the
-latest validated epoch; finished runs use epoch 50, the primary comparison. A second
+latest validated epoch; finished runs use their last epoch. A second
 table lists every run with its progress, CER, image metrics and best epoch.
 
     python -m task_driven_sr.training.ablation_table [--group restore-stage2] [--output table.md]
@@ -32,14 +32,13 @@ def run_record(run) -> dict:
     rows = [row for row in run.scan_history(keys=["_step", *keys]) if row.get(keys[0]) is not None]
     history = {int(row["_step"]): {key: row[f"validation/{key}"] for key in KEYS} for row in rows}
     config = run.config
-    primary = config.get("checkpoint_hook", {}).get("params", {}).get("primary_epochs") or config["training"]["epochs"]
-    reported = min(max(history, default=-1), primary - 1)
-    primary_epochs = {epoch: values for epoch, values in history.items() if epoch < primary}
-    best = max(primary_epochs.items(), key=lambda item: (item[1]["plate_exact_match"], -item[1]["cer"], -item[0]),
+    total = int(config["training"]["epochs"])
+    reported = min(max(history, default=-1), total - 1)
+    best = max(history.items(), key=lambda item: (item[1]["plate_exact_match"], -item[1]["cer"], -item[0]),
                default=(None, None))
     return {"run": run, "model": config["architecture"], "variant": config["variant"]["name"],
-            "done": len(history), "total": int(config["training"]["epochs"]), "primary": int(primary),
-            "reported": reported, "values": history.get(reported), "best_epoch": best[0], "best": best[1]}
+            "done": len(history), "total": total, "reported": reported, "values": history.get(reported),
+            "best_epoch": best[0], "best": best[1]}
 
 
 def percent(value) -> str:
@@ -53,18 +52,18 @@ def render(records: list[dict]) -> str:
         if key not in latest or record["run"].created_at > latest[key]["run"].created_at:
             latest[key] = record
     lines = ["Exact match [%] on the 1,000 real A and 1,000 real B validation scenes: mean, then A / B. "
-             "Epoch 50 for finished runs, otherwise the latest epoch (in brackets).", "",
+             "Finished runs at their last epoch, otherwise the latest epoch (in brackets).", "",
              "| Variant | " + " | ".join(MODELS) + " |", "| --- |" + " ---: |" * len(MODELS)]
     for variant, label in VARIANTS.items():
         cells = []
         for model in MODELS:
             record = latest.get((model, variant))
             if record is None or record["values"] is None:
-                cells.append("" if record is None else f"running (0/{record['primary']})")
+                cells.append("" if record is None else f"running (0/{record['total']})")
                 continue
             values = record["values"]
             epoch = record["reported"] + 1
-            progress = "" if epoch == record["primary"] else f" ({epoch}/{record['primary']})"
+            progress = "" if epoch == record["total"] else f" ({epoch}/{record['total']})"
             cells.append(f"**{percent(values['plate_exact_match'])}**{progress}<br>"
                          f"{percent(values['plate_exact_match_A'])} / {percent(values['plate_exact_match_B'])}")
         lines.append(f"| {variant[:2]} {label} | " + " | ".join(cells) + " |")

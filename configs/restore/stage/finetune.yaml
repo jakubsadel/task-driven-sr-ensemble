@@ -1,4 +1,8 @@
 # @package _global_
+defaults:
+  - /schedule: wsd
+  - _self_
+
 paths:
   tracking:
     entity: task-driven-misr
@@ -6,6 +10,7 @@ paths:
     group: restore-stage2
     name: ${architecture}-${variant.name}
 stage:
+  effective_batch: ${study.finetune_effective_batch}
   epochs: ${study.finetune_epochs}
   updates_per_epoch: ${study.finetune_updates_per_epoch}
 consistency:

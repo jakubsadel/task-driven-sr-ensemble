@@ -13,13 +13,6 @@ def set_study_budget(cfg):
     if min(batch, effective, steps, cfg.training.epochs) < 1 or effective % batch:
         raise ValueError("Use positive training budgets and a microbatch dividing the effective batch")
     cfg.training_runner.params.gradient_accumulation_steps = effective // batch
-    if cfg.variant.match_pretrain_updates:
-        extra = cfg.study.pretrain_epochs * cfg.study.pretrain_updates_per_epoch
-        epochs, remainder = divmod(extra, steps)
-        if remainder:
-            raise ValueError("The control extension must cover the exact stage-1 update budget")
-        cfg.checkpoint_hook.params.primary_epochs = cfg.training.epochs
-        cfg.training.epochs += epochs
 
 
 class StudySampler(Sampler[int]):

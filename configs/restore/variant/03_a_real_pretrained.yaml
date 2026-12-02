@@ -7,4 +7,3 @@ defaults:
 variant:
   name: 03_a_real_pretrained
   sr_initial_weights: ${study.pretrain_dir}/${architecture}_last.pth
-  match_pretrain_updates: false

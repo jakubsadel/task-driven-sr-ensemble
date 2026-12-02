@@ -46,3 +46,15 @@ def test_offload_preserves_local_weights_when_disk_copy_differs(tmp_path):
     with pytest.raises(FileExistsError):
         offload_epoch(epoch, disk)
     assert not epoch.is_symlink() and epoch.read_bytes() == b"new weights"
+
+
+def test_archive_keeps_the_state_after_the_stable_phase(tmp_path):
+    run = tmp_path / "training"
+    (run / "epochs").mkdir(parents=True)
+    (run / "config_resolved.yaml").write_text("architecture: rams\nvariant: {name: 06_full}\nstudy: {seed: 42}\n")
+    (run / "metrics.jsonl").write_text('{"epoch": 0}\n')
+    for name in ("checkpoint_last.pth", "rams_last.pth", "checkpoint_stable.pth", "rams_stable.pth", "epochs/001.pth"):
+        (run / name).write_bytes(name.encode())
+    archive = archive_run(run, tmp_path / "archive")
+    assert (archive / "checkpoint_stable.pth").read_bytes() == b"checkpoint_stable.pth"
+    assert (archive / "rams_stable.pth").read_bytes() == b"rams_stable.pth"

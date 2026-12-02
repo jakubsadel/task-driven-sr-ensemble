@@ -7,4 +7,3 @@ defaults:
 variant:
   name: 05_real_synth
   sr_initial_weights: ${study.pretrain_dir}/${architecture}_last.pth
-  match_pretrain_updates: false

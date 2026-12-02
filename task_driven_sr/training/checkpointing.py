@@ -21,7 +21,7 @@ class LocalCheckpointHook(Hook):
     """Write local metrics, resume state, and raw inference-compatible SR weights."""
 
     def __init__(self, output_dir: str, architecture: str, tracker=None,
-                 plate_selection: bool = False, primary_epochs: int | None = None,
+                 plate_selection: bool = False, stable_epochs: int | None = None,
                  archive_epochs: bool = False, upload_epochs: bool = False) -> None:
         super().__init__()
         self.output_dir = Path(output_dir).expanduser()
@@ -29,7 +29,9 @@ class LocalCheckpointHook(Hook):
         self.tracker = tracker
         self.best_loss: float | None = None
         self.plate_selection = plate_selection
-        self.primary_epochs = primary_epochs
+        # With a stable-decay LR schedule, keep the state after the constant phase as the "stable"
+        # checkpoint: a run branched from it can lengthen that phase (schedule=wsd).
+        self.stable_epochs = stable_epochs
         self.best_ocr = None
         self.archive_epochs = archive_epochs
         if upload_epochs and not archive_epochs:
@@ -39,7 +41,7 @@ class LocalCheckpointHook(Hook):
         self.failed_uploads: list[tuple[int, bool]] = []
         self.epoch_storage: Path | None = None
         self.frozen_names: set[str] = set()
-        self.last_suffix = None
+        self.saved = False
 
     @hooks_into("on_training_began")
     def restore_best(self, ctx: Context) -> None:
@@ -91,18 +93,19 @@ class LocalCheckpointHook(Hook):
             # Without a commit W&B holds the epoch back until the next one starts.
             self.tracker.commit(step=int(ctx.epoch))
         suffixes = []
-        extended = self.primary_epochs is not None and ctx.epoch >= self.primary_epochs
         improved = self.best_loss is None or value < self.best_loss
         if self.plate_selection:
             improved = self.best_ocr is None or (exact, -cer) > (self.best_ocr["exact"], -self.best_ocr["cer"])
-        if improved and not extended:
+        if improved:
             self.best_loss = value
             if self.plate_selection:
                 self.best_ocr = {"exact": exact, "cer": cer}
             suffixes.append("best")
-        self.last_suffix = "extended_last" if extended else "last"
-        suffixes.append(self.last_suffix)
+        suffixes.append("last")
+        if self.stable_epochs is not None and ctx.epoch + 1 == self.stable_epochs:
+            suffixes.append("stable")
         self._save(ctx, suffixes)
+        self.saved = True
         if self.archive_epochs:
             state = ctx.model.sr.state_dict()
             for name in self.frozen_names:
@@ -110,8 +113,7 @@ class LocalCheckpointHook(Hook):
             path = self.output_dir / "epochs" / f"{ctx.epoch + 1:03d}.pth"
             _save_weights(state, path)
             if self.upload_epochs:
-                self._upload(ctx.epoch + 1, "best" in suffixes,
-                             self.output_dir / f"checkpoint_{self.last_suffix}.pth")
+                self._upload(ctx.epoch + 1, "best" in suffixes, self.output_dir / "checkpoint_last.pth")
             if self.epoch_storage is not None:
                 offload_epoch(path, self.epoch_storage)
 
@@ -164,18 +166,18 @@ class LocalCheckpointHook(Hook):
             _save_weights(ctx.model.sr.state_dict(), weights_path)
 
     def publish_final(self) -> None:
-        if self.tracker is None or self.last_suffix is None:
+        if self.tracker is None or not self.saved:
             return
         failed, self.failed_uploads = self.failed_uploads, []
         for epoch, _ in failed:
             # The resume state of a past epoch is gone; its weights remain complete. A late
             # retry must not move the best alias away from a newer best epoch.
             self._upload(epoch, False, None)
-        for suffix in ("best", self.last_suffix):
+        for suffix in ("best", "last", "stable"):
             checkpoint = self.output_dir / f"checkpoint_{suffix}.pth"
             weights = self.output_dir / f"{self.architecture}_{suffix}.pth"
-            # A resume into a new directory can finish without a new best.
-            if suffix == "best" and not checkpoint.exists() and not weights.exists():
+            # A resume into a new directory can finish without a new best or past the stable phase.
+            if suffix != "last" and not checkpoint.exists() and not weights.exists():
                 continue
             for path in (checkpoint, weights):
                 self.tracker.save_file(str(path), base_path=str(self.output_dir))

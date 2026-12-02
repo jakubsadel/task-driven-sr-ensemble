@@ -193,6 +193,7 @@ def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path,
         "training.num_workers=0",
         "training.sanity_check=false",
         "checkpoint_hook.params.archive_epochs=true",
+        "checkpoint_hook.params.stable_epochs=1",
         "model.params.align_rams=false",
         "model.params.pwc_weights_path=null",
         "model.params.rams_blocks=0",
@@ -222,7 +223,12 @@ def test_srforge_rams_epoch_writes_inference_weights_and_resumes(tmp_path: Path,
     assert sorted(p.name for p in (output / "epochs").iterdir()) == ["001.pth", "002.pth"]
     torch.testing.assert_close(load_epoch_weights(output / "epochs/002.pth"), state, rtol=0, atol=0)
     assert sorted(uploads) == [(2, name) for name in ("checkpoint_best.pth", "checkpoint_last.pth",
-                                                     "rams_best.pth", "rams_last.pth")]
+                                                     "checkpoint_stable.pth", "rams_best.pth", "rams_last.pth",
+                                                     "rams_stable.pth")]
+    # The state after the stable phase (here 1 epoch) stays for a branch with a longer one.
+    assert load_checkpoint(str(output / "checkpoint_stable.pth")).epoch == 0
+    torch.testing.assert_close(torch.load(output / "rams_stable.pth", map_location="cpu", weights_only=True),
+                               load_epoch_weights(output / "epochs/001.pth"), rtol=0, atol=0)
 
     # An archived 0.15.2 recipe must keep the same objective across resume.
     archived = OmegaConf.load(output / "config_resolved.yaml")

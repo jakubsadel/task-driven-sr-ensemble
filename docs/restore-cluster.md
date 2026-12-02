@@ -59,7 +59,7 @@ python -m task_driven_sr.training.wandb_epochs prune --group restore-stage2 --ap
 
 `archive` skips runs that are still running. It fails when an epoch is missing or when the published final weights differ from the last epoch. A run branched from another run's epoch (below) uploads only the epochs after it: pass `--first-epoch <that epoch + 1>`. Runs land in `/mnt/d/RESTORE/checkpoints/<group>/<run id>__<name>-seed42/`, the same layout as local runs. Each folder contains `epochs/NNN.pth`, `epochs/frozen.pth`, the best and last weights and checkpoints, `config_resolved.yaml`, `wandb-run.json` and `wandb-history.jsonl`. To restrict either command to particular runs, add `--run <id>`, repeated as needed.
 
-`prune` checks the archive again before touching W&B. It refuses to delete when any version differs from the archived file. The `best` and `last` run files stay in W&B.
+`prune` checks the archive again before touching W&B. It refuses to delete when any version differs from the archived file. The `best`, `last` and `stable` run files stay in W&B.
 
 ## KP Labs Ray cluster
 

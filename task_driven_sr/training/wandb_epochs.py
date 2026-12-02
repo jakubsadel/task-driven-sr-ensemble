@@ -191,18 +191,15 @@ def archive(run, archive_root: Path, first_epoch: int = 1) -> Path:
                     elif metadata["files"]["frozen.pth"] != frozen:
                         raise ValueError(f"{run.id}: frozen weights differ between epochs")
         published = {f.name: f for f in run.files(per_page=200)}
-        for suffix in ("best", "last", "extended_last"):
+        for suffix in ("best", "last", "stable"):
             for name in (f"checkpoint_{suffix}.pth", f"{architecture}_{suffix}.pth"):
                 if name in published:
                     published[name].download(root=str(staged), replace=True).close()
                     digests[name] = sha256(staged / name)
-        # Runs extended past the primary budget publish their final epoch as extended_last.
-        final_name = next(name for name in (f"{architecture}_extended_last.pth", f"{architecture}_last.pth")
-                          if (staged / name).is_file())
-        last = torch.load(staged / final_name, map_location="cpu", weights_only=True)
+        last = torch.load(staged / f"{architecture}_last.pth", map_location="cpu", weights_only=True)
         final = _merged_weights(staged / "epochs", expected)
         if last.keys() != final.keys() or any(not torch.equal(last[k], final[k]) for k in last):
-            raise ValueError(f"{run.id}: published {final_name} differs from epoch {expected}")
+            raise ValueError(f"{run.id}: published {architecture}_last.pth differs from epoch {expected}")
         (staged / "config_resolved.yaml").write_text(yaml.safe_dump(config, sort_keys=False))
         identity = {"id": run.id, "name": run.name, "path": "/".join(run.path), "group": run.group}
         (staged / "wandb-run.json").write_text(json.dumps(identity, indent=2) + "\n")

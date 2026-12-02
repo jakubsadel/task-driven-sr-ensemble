@@ -1,0 +1,19 @@
+# @package _global_
+# Stage 2 default: constant AdamW LR for study.stable_epochs epochs, then a linear decay to 1e-6 in
+# the last epoch (task_driven_sr.training.schedules.StableDecayLR). Every variant decays in the same
+# epochs, so runs compare epoch by epoch. SR-Forge steps it once per epoch, after validation. The
+# checkpoint hook keeps the state after the stable phase as checkpoint_stable.pth, from which a run
+# can be branched with a longer stable phase (study.stable_epochs, study.finetune_epochs).
+lr_scheduler:
+  _target: task_driven_sr.training.schedules.StableDecayLR
+  params:
+    optimizer: ${ref:optimizer}
+    stable_epochs: ${study.stable_epochs}
+    total_epochs: ${training.epochs}
+    final_lr: 1.0e-6
+trainer:
+  params:
+    lr_scheduler: ${ref:lr_scheduler}
+checkpoint_hook:
+  params:
+    stable_epochs: ${study.stable_epochs}

@@ -1,4 +1,8 @@
 # @package _global_
+defaults:
+  - /schedule: constant
+  - _self_
+
 paths:
   tracking:
     entity: task-driven-misr
@@ -6,6 +10,7 @@ paths:
     group: restore-rlprr
     name: ${architecture}-rlprr
 stage:
+  effective_batch: ${study.pretrain_effective_batch}
   epochs: ${study.pretrain_epochs}
   updates_per_epoch: ${study.pretrain_updates_per_epoch}
 dataset:

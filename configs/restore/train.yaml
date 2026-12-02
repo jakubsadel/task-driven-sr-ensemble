@@ -3,15 +3,20 @@ defaults:
   - _self_
   - model: rams
   - variant: 01_rlprr
-  - schedule: constant  # or cosine (configs/restore/schedule)
+# The stage picks the LR schedule (configs/restore/schedule): constant for Stage 1, wsd for Stage 2.
+# Override it with schedule=constant, cosine or cooldown.
 
 study:
   seed: 42
-  effective_batch: 16
+  effective_batch: ${stage.effective_batch}
+  pretrain_effective_batch: 16
   pretrain_epochs: 100
   pretrain_updates_per_epoch: 11
-  finetune_epochs: 50
-  finetune_updates_per_epoch: 220
+  finetune_effective_batch: 32
+  finetune_epochs: 100
+  finetune_updates_per_epoch: 320
+  # Stage 2 (schedule=wsd): constant LR for these epochs, then a linear decay to the last one.
+  stable_epochs: 80
   lr_size: [32, 72]
   hr_size: [64, 144]
   # Shift tolerance of the Stage 2 pixel losses in HR px (0 = plain masked losses).
@@ -60,7 +65,7 @@ model:
 optimizer:
   _target: torch.optim.AdamW
   params: {params: "${ref:model}.trainable_params()", lr: 0.0001, weight_decay: 0.0001}
-# The LR schedule comes from the schedule group: constant by default, cosine as an option.
+# The LR schedule comes from the schedule group, chosen by the stage.
 tracker: {_target: srforge.tracking.NullTracker}
 training_runner:
   _target: srforge.training.runners.TrainingEpochRunner

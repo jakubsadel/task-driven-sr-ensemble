@@ -7,4 +7,3 @@ defaults:
 variant:
   name: 02_a_real_scratch
   sr_initial_weights: null
-  match_pretrain_updates: true

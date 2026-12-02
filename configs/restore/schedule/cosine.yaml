@@ -1,7 +1,7 @@
 # @package _global_
 # Cosine decay of the AdamW learning rate from its initial value to 1e-6 over every epoch of the
-# run, including the extension epochs of the 02/08 controls. SR-Forge steps the scheduler once per
-# epoch, after validation; the checkpoint keeps its state, so a resumed run continues the curve.
+# run. SR-Forge steps the scheduler once per epoch, after validation; the checkpoint keeps its
+# state, so a resumed run continues the curve.
 lr_scheduler:
   _target: torch.optim.lr_scheduler.CosineAnnealingLR
   params: {optimizer: "${ref:optimizer}", T_max: "${training.epochs}", eta_min: 1.0e-6}
