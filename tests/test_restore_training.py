@@ -63,7 +63,7 @@ def test_restore_matrix_uses_shared_update_budgets_and_matching_stage_one_weight
             assert cfg.dataset.validation.params.paths.lrlpr_split == cfg.dataset.training.params.paths.lrlpr_split
             assert cfg.checkpoint_hook.params.plate_selection
             control = variant == "07_full_no_ce"
-            ocr_weight = {"rams": 0.002, "sbfburst": 0.002, "fastmagnat": 0.003}[model]
+            ocr_weight = {"rams": 0.002, "sbfburst": 0.003, "fastmagnat": 0.003}[model]
             assert cfg.parseq_ce.params.weight == (0.0 if control else ocr_weight)
             assert cfg.parseq_ce.io.inputs == {"sr": "sr", "label": "label"}
             assert cfg.loss.params.schedule == {0: "%{image_loss}", 5: "%{image_loss}" if control else "%{ocr_loss}"}

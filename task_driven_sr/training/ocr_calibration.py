@@ -2,11 +2,11 @@
 
 The RAMS OCR pilot set the PARSeq weight from the median ratio of the two gradient
 norms on 32 effective batches. This applies the same measurement to any
-architecture of the shared recipe. Each batch has 16 scenes drawn with sampler seed
-1719. Its gradients accumulate over the model's training microbatches, as in the
-training runner. No optimizer step is taken. The report also breaks the image
-objective into its weighted terms: each term's gradient norm relative to the whole
-image gradient and to masked L1, its cosine with masked L1 and its loss value.
+architecture of the shared recipe. Each batch has the recipe's effective batch of scenes
+(32 in Stage 2), drawn with sampler seed 1719. Its gradients accumulate over the model's
+training microbatches, as in the training runner. No optimizer step is taken. The report
+also breaks the image objective into its weighted terms: each term's gradient norm relative
+to the whole image gradient and to masked L1, its cosine with masked L1 and its loss value.
 
     python -m task_driven_sr.training.ocr_calibration \
         --weights outputs/.../sbfburst_last.pth --output calibration.json model=sbfburst
